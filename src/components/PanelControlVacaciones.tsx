@@ -95,11 +95,15 @@ const diasEntre = (desde: string, hasta: string) => {
   return Math.round((utc(hasta) - utc(desde)) / 86400000);
 };
 
+// Lo que le queda, ya sin las solicitudes pendientes (si se cancelan o rechazan, regresan solas)
+const quedanSinPendientes = (c: { dias_quedan: number | null; dias_solicitados_pendientes: number | null }) =>
+  (c.dias_quedan ?? 0) - (c.dias_solicitados_pendientes ?? 0);
+
 // Caducidad más cercana de los años vigentes hoy que todavía tienen días (el atrasado o el actual),
 // igual que el aviso de Mis vacaciones. null si no hay días por caducar.
 const proximaCaducidad = (ciclos: CicloPanel[], hoy: string) =>
   ciclos
-    .filter((c) => c.anios > 0 && c.caduca && c.ciclo_inicio <= hoy && hoy <= c.caduca && c.dias_quedan > 0)
+    .filter((c) => c.anios > 0 && c.caduca && c.ciclo_inicio <= hoy && hoy <= c.caduca && quedanSinPendientes(c) > 0)
     .sort((a, b) => a.anios - b.anios)[0] ?? null;
 
 const ESTILO_ESTADO: Record<EstadoCiclo, { fondo: string; color: string; borde: string }> = {
@@ -334,9 +338,9 @@ const PanelControlVacaciones: React.FC = () => {
                         {conIngreso ? (
                           <Typography
                             component="span"
-                            sx={{ fontSize: 15, fontWeight: 800, color: (p.dias_quedan ?? 0) < 0 ? ROJO : VERDE }}
+                            sx={{ fontSize: 15, fontWeight: 800, color: quedanSinPendientes(p) < 0 ? ROJO : VERDE }}
                           >
-                            {numero(p.dias_quedan ?? 0)}
+                            {numero(quedanSinPendientes(p))}
                           </Typography>
                         ) : (
                           guion
@@ -373,7 +377,7 @@ const PanelControlVacaciones: React.FC = () => {
                               {diasCaducan === 0 ? "Hoy" : `${diasCaducan} ${diasCaducan === 1 ? "día" : "días"}`}
                             </Typography>
                             <Typography sx={{ fontSize: 11, lineHeight: 1.2, color: "#64748b" }}>
-                              {`${numero(proximo.dias_quedan)} del año ${proximo.anios}`}
+                              {`${numero(quedanSinPendientes(proximo))} del año ${proximo.anios}`}
                             </Typography>
                           </>
                         ) : (

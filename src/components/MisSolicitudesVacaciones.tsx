@@ -69,6 +69,7 @@ interface Solicitud extends Aprobaciones {
   ciclo_inicio?: string | null;
   ciclo_fin?: string | null;
   dias_usados?: number | null;
+  dias_solicitados_pendientes?: number | null; // de los años vigentes en fecha_inicio (FIFO del backend)
   dias_quedan?: number | null;
 }
 
@@ -457,7 +458,8 @@ const MisSolicitudesVacaciones: React.FC<Props> = ({ personas, cargandoPersonas 
     );
   };
 
-  // "Le quedan": saldo del año de vacaciones; rojo si esta solicitud no le alcanza
+  // "Le quedan": saldo de los años vigentes en fecha_inicio, ya sin las solicitudes pendientes
+  // (esta incluida si sigue pendiente); si se cancelan o rechazan, regresan solas. Rojo si no le alcanza.
   const celdaQuedan = (s: Solicitud) => {
     if (s.tipo === "dia_extra") {
       return <Typography sx={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.2 }}>No usa saldo</Typography>;
@@ -465,7 +467,8 @@ const MisSolicitudesVacaciones: React.FC<Props> = ({ personas, cargandoPersonas 
     if (s.dias_quedan == null || s.dias_corresponden == null) {
       return <Typography sx={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.2 }}>Sin fecha de ingreso</Typography>;
     }
-    const despues = s.dias_quedan - Number(s.dias ?? 0);
+    const pendientes = s.dias_solicitados_pendientes ?? 0;
+    const quedan = s.dias_quedan - pendientes;
     const anio =
       s.ciclo_inicio && s.ciclo_fin
         ? ` · Año de vacaciones: ${fechaCorta(s.ciclo_inicio)} – ${fechaCorta(s.ciclo_fin)}`
@@ -473,13 +476,15 @@ const MisSolicitudesVacaciones: React.FC<Props> = ({ personas, cargandoPersonas 
     return (
       <Tooltip
         arrow
-        title={`Le tocan ${numero(s.dias_corresponden)} · Usados ${numero(s.dias_usados ?? 0)} · Si se autoriza esta, le quedarían ${numero(despues)}${anio}`}
+        title={`Le tocan ${numero(s.dias_corresponden)} · Usados ${numero(s.dias_usados ?? 0)}${
+          pendientes > 0 ? ` · Pendientes de aprobar ${numero(pendientes)} (ya descontados)` : ""
+        }${anio}`}
       >
         <Typography
           component="span"
-          sx={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: despues < 0 ? ROJO : VERDE, cursor: "help" }}
+          sx={{ fontSize: 22, fontWeight: 800, lineHeight: 1, color: quedan < 0 ? ROJO : VERDE, cursor: "help" }}
         >
-          {numero(s.dias_quedan)}
+          {numero(quedan)}
         </Typography>
       </Tooltip>
     );

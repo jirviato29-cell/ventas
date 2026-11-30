@@ -226,8 +226,14 @@ const repartirBloques = (anios: AnioVacacionesApi[], bloques: { inicio: string; 
 const anioDeVacaciones = (saldo: SaldoApi | null, clave: string) =>
   [saldo?.actual, saldo?.siguiente].find((a) => a && clave >= a.ciclo_inicio && clave <= a.ciclo_fin) ?? null;
 
-// Lo que todavía se puede pedir: lo que le queda menos lo que ya está solicitado
+// Lo que todavía se puede pedir: lo que le queda menos lo que ya está solicitado.
+// Es el saldo que se MUESTRA: las pendientes ya se descuentan (FIFO del backend, año por año);
+// si se cancelan o rechazan dejan de venir en dias_solicitados_pendientes y el saldo regresa solo.
 const disponiblesDe = (a: SaldoAnioApi) => a.dias_quedan - a.dias_solicitados_pendientes;
+
+// Total que se muestra hoy (años vigentes, ya sin las pendientes); con backend viejo, sin restarlas
+const totalMostrado = (saldo: SaldoApi, conDias: AnioVacacionesApi[]) =>
+  saldo.total_disponibles ?? saldo.total_quedan ?? conDias.reduce((s, a) => s + Math.max(disponiblesDe(a), 0), 0);
 
 const numeroDias = (n: number) => n.toLocaleString("es-MX", { maximumFractionDigits: 1 });
 
@@ -579,7 +585,8 @@ const agruparPorAnio = (periodos: VacacionApi[], ingreso: string | null | undefi
         usados: delApi ? delApi.dias_usados : tomados + descuentos,
         descuentos: repartido ? repartido.dias_descuentos : descuentos,
         adelanto: repartido?.dias_adelanto ?? 0,
-        quedan: delApi ? delApi.dias_quedan : corresponden - tomados - descuentos,
+        // Ya sin las solicitudes pendientes de este año, igual que el aviso de arriba
+        quedan: delApi ? disponiblesDe(delApi) : corresponden - tomados - descuentos,
         cerrado: anios < actual.anios,
         actual: anios === actual.anios,
         periodos: lista,
@@ -877,8 +884,8 @@ const CuadrosSaldo: React.FC<CuadrosSaldoProps> = ({ saldo, cargando, error, hoy
   const primerAnio = a.anios === 0;
   // Regla de 18 meses: el verde suma el año atrasado y el actual; la fecha es la caducidad más cercana
   // de los años que todavía tienen días. Con 0 años, el día en que cumple su primer año.
-  const quedanTotal = saldo.total_quedan ?? a.dias_quedan;
-  const conDias = saldo.anios ? vigentesEn(saldo.anios, hoy).filter((x) => x.dias_quedan > 0) : [];
+  const conDias = saldo.anios ? vigentesEn(saldo.anios, hoy).filter((x) => disponiblesDe(x) > 0) : [];
+  const quedanTotal = saldo.anios ? totalMostrado(saldo, conDias) : Math.max(disponiblesDe(a), 0);
   const fechaTomar = conDias[0]?.caduca ?? (saldo.anios?.length ? a.caduca : null) ?? a.ciclo_fin;
   const fechaClave = primerAnio ? sumarDias(a.ciclo_fin, 1) : fechaTomar;
   const porCaducar = !primerAnio && diasHasta(hoy, fechaTomar) <= AVISO_CADUCAN;
@@ -945,8 +952,11 @@ const sumarMeses = (clave: string, meses: number) => {
 
 const AvisoCaducidad: React.FC<{ saldo: SaldoApi | null; hoy: string; piloto: boolean }> = ({ saldo, hoy, piloto }) => {
   if (!saldo?.actual || !saldo.anios?.length) return null;
-  const conDias = vigentesEn(saldo.anios, hoy).filter((a) => a.dias_quedan > 0);
-  const total = saldo.total_quedan ?? conDias.reduce((s, a) => s + a.dias_quedan, 0);
+  const vigentes = vigentesEn(saldo.anios, hoy);
+  const conDias = vigentes.filter((a) => disponiblesDe(a) > 0);
+  const total = totalMostrado(saldo, conDias);
+  // Pendientes que ya se restaron arriba (las de los años vigentes hoy)
+  const pendientes = vigentes.reduce((s, a) => s + a.dias_solicitados_pendientes, 0);
   const limiteNaranja = sumarMeses(hoy, MESES_AVISO_NARANJA);
   const dias = (n: number) => `${numeroDias(n)} ${n === 1 ? "día" : "días"}`;
   return (
@@ -966,13 +976,18 @@ const AvisoCaducidad: React.FC<{ saldo: SaldoApi | null; hoy: string; piloto: bo
           ? `${total === 1 ? "Te queda" : "Te quedan"} ${dias(total)} en total.`
           : `${total === 1 ? "Le queda" : "Le quedan"} ${dias(total)} en total.`}
       </Typography>
+      {pendientes > 0 && (
+        <Typography sx={{ fontSize: 14, color: "#475569" }}>
+          {`Incluye ${dias(pendientes)} en solicitudes pendientes de aprobar.`}
+        </Typography>
+      )}
       {conDias.map((a) => {
         const caduca = a.caduca as string;
         const pronto = caduca < limiteNaranja;
         return (
           <Box key={a.anios} sx={{ mt: 0.5 }}>
             <Typography sx={{ fontSize: 14 }}>
-              {`${dias(a.dias_quedan)} de ${piloto ? "tu" : "su"} año ${a.anios} — caducan el ${fechaCorta(caduca)}.`}
+              {`${dias(disponiblesDe(a))} de ${piloto ? "tu" : "su"} año ${a.anios} — caducan el ${fechaCorta(caduca)}.`}
             </Typography>
             {pronto && (
               <Typography sx={{ fontSize: 14, fontWeight: 700, color: NARANJA_EXTRA }}>
