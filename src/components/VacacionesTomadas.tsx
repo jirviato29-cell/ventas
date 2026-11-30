@@ -24,7 +24,8 @@ import SearchIcon from "@mui/icons-material/Search";
 import axios from "axios";
 import { authH } from "./MisDatosPerfil";
 
-// Pestaña "Tomadas" (solo admin): vacaciones y días extra tomados o autorizados, con su constancia PDF.
+// Pestaña "Tomadas" (solo admin): vacaciones y días extra ya disfrutados (tomada, o autorizada que ya
+// terminó; el backend la manda como "tomada"), con su constancia PDF.
 // GET /api/vacaciones/tomadas (lista) y GET /api/vacaciones/{id}/constancia (PDF hecho en el backend).
 // Por defecto solo lo pedido por el sistema; la casilla agrega lo cargado de Excel/historial
 // (incluir_anteriores=true). El PDF sirve para cualquiera de los dos.
@@ -38,7 +39,7 @@ interface Tomada {
   fecha_inicio: string;
   fecha_fin: string;
   dias: number | null;
-  estado: string | null; // tomada | autorizada
+  estado: string | null; // siempre "tomada": el backend solo manda lo ya disfrutado
 }
 
 const MESES = [
@@ -104,7 +105,7 @@ const VacacionesTomadas: React.FC = () => {
         params: { incluir_anteriores: incluirAnteriores },
       })
       .then((r) => vivo && setFilas(r.data))
-      .catch(() => vivo && setError("No se pudieron cargar las vacaciones tomadas."))
+      .catch(() => vivo && setError("No se pudieron cargar las vacaciones disfrutadas."))
       .finally(() => {
         if (vivo) {
           setCargando(false);
@@ -253,8 +254,8 @@ const VacacionesTomadas: React.FC = () => {
                 <TableCell colSpan={COLUMNAS} align="center" sx={{ py: 3, fontSize: 14, color: "#94a3b8" }}>
                   {filas.length === 0
                     ? incluirAnteriores
-                      ? "No hay vacaciones tomadas ni autorizadas."
-                      : "No hay periodos pedidos por el sistema. Prende \"Mostrar anteriores\" para ver los de Excel/historial."
+                      ? "No hay periodos ya disfrutados."
+                      : "No hay periodos del sistema ya disfrutados. Prende \"Mostrar anteriores\" para ver los de Excel/historial."
                     : "Nada coincide con la búsqueda."}
                 </TableCell>
               </TableRow>
