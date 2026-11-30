@@ -3,8 +3,10 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   CircularProgress,
+  FormControlLabel,
   InputAdornment,
   MenuItem,
   Paper,
@@ -24,6 +26,8 @@ import { authH } from "./MisDatosPerfil";
 
 // Pestaña "Tomadas" (solo admin): vacaciones y días extra tomados o autorizados, con su constancia PDF.
 // GET /api/vacaciones/tomadas (lista) y GET /api/vacaciones/{id}/constancia (PDF hecho en el backend).
+// Por defecto solo lo pedido por el sistema; la casilla agrega lo cargado de Excel/historial
+// (incluir_anteriores=true). El PDF sirve para cualquiera de los dos.
 
 interface Tomada {
   id: number;
@@ -87,18 +91,30 @@ const VacacionesTomadas: React.FC = () => {
   const [mes, setMes] = useState("");
   const [imprimiendo, setImprimiendo] = useState<number | null>(null);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
+  const [incluirAnteriores, setIncluirAnteriores] = useState(false);
+  const [actualizando, setActualizando] = useState(false);
 
   useEffect(() => {
     let vivo = true;
+    setActualizando(true);
+    setError(null);
     axios
-      .get<Tomada[]>("/api/vacaciones/tomadas", { headers: authH() })
+      .get<Tomada[]>("/api/vacaciones/tomadas", {
+        headers: authH(),
+        params: { incluir_anteriores: incluirAnteriores },
+      })
       .then((r) => vivo && setFilas(r.data))
       .catch(() => vivo && setError("No se pudieron cargar las vacaciones tomadas."))
-      .finally(() => vivo && setCargando(false));
+      .finally(() => {
+        if (vivo) {
+          setCargando(false);
+          setActualizando(false);
+        }
+      });
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [incluirAnteriores]);
 
   // Meses con algún periodo, el más reciente primero
   const mesesDisponibles = useMemo(() => {
@@ -195,6 +211,23 @@ const VacacionesTomadas: React.FC = () => {
             </MenuItem>
           ))}
         </TextField>
+        <FormControlLabel
+          control={
+            <Checkbox
+              size="small"
+              checked={incluirAnteriores}
+              disabled={actualizando}
+              onChange={(e) => {
+                // El mes elegido puede no existir en la otra lista
+                setMes("");
+                setIncluirAnteriores(e.target.checked);
+              }}
+            />
+          }
+          label="Mostrar anteriores (Excel/historial)"
+          sx={{ mr: 0, "& .MuiFormControlLabel-label": { fontSize: 14, color: "#475569" } }}
+        />
+        {actualizando && <CircularProgress size={16} />}
         <Typography sx={{ fontSize: 12, color: "#64748b" }}>
           {visibles.length} {visibles.length === 1 ? "periodo" : "periodos"} · Más recientes primero
         </Typography>
@@ -218,7 +251,11 @@ const VacacionesTomadas: React.FC = () => {
             {visibles.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={COLUMNAS} align="center" sx={{ py: 3, fontSize: 14, color: "#94a3b8" }}>
-                  {filas.length === 0 ? "No hay vacaciones tomadas ni autorizadas." : "Nada coincide con la búsqueda."}
+                  {filas.length === 0
+                    ? incluirAnteriores
+                      ? "No hay vacaciones tomadas ni autorizadas."
+                      : "No hay periodos pedidos por el sistema. Prende \"Mostrar anteriores\" para ver los de Excel/historial."
+                    : "Nada coincide con la búsqueda."}
                 </TableCell>
               </TableRow>
             ) : (
