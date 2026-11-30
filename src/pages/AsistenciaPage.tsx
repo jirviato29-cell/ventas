@@ -2838,7 +2838,8 @@ const TabAcumulado: React.FC = () => {
 // TAB SEMÁFORO (admin, solo lectura) — mismo ciclo y endpoint que Acumulado semanal
 // ═════════════════════════════════════════════════════════════════════════════
 
-type EstadoSemaforo = "sin" | "abierto" | "completo" | "descanso";
+// dia_extra / vacaciones: sin check-in pero justificado (tomada/autorizada); no es falta
+type EstadoSemaforo = "sin" | "abierto" | "completo" | "descanso" | TipoJustificado;
 
 // Cuadrito chico: solo para días sin check-in o de descanso
 type EstadoCuadro = "sin" | "descanso";
@@ -2916,6 +2917,18 @@ const ComidaSemaforo: React.FC<{ salida: string; regreso: string | null; minutos
     </Box>
   );
 };
+
+// Día sin check-in justificado por vacaciones / día extra (no cuenta como falta)
+const EtiquetaJustificado: React.FC<{ tipo: TipoJustificado }> = ({ tipo }) => (
+  <Box
+    sx={{
+      fontSize: 10.5, fontWeight: 700, color: "#fff", bgcolor: ESTILO_JUSTIFICADO[tipo].color,
+      borderRadius: "4px", py: "3px", px: "2px", whiteSpace: "nowrap", lineHeight: 1.2,
+    }}
+  >
+    {ESTILO_JUSTIFICADO[tipo].texto}
+  </Box>
+);
 
 const CuadroSemaforo: React.FC<{ estado: EstadoCuadro }> = ({ estado }) => (
   <Box
@@ -3037,7 +3050,8 @@ const TabSemaforo: React.FC<{ soloEncargados?: boolean }> = ({ soloEncargados = 
 
   // Mismos grupos, horas efectivas y descansos (incl. 'rola') que Acumulado semanal
   const grupos = useMemo(
-    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario),
+    // Con vacaciones / día extra (misma regla que Acumulado): solo se usan los días justificados
+    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario, true),
     [filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario]
   );
 
@@ -3052,8 +3066,10 @@ const TabSemaforo: React.FC<{ soloEncargados?: boolean }> = ({ soloEncargados = 
         if (!dia) {
           const hor = g.horarios[dk] ?? null;
           const esDescanso = g.descansos.includes(dk) || (hor?.tipo === "descanso" && !!hor.rola);
+          // Justificado (vacaciones / día extra) gana a descanso, igual que en Acumulado semanal
+          const justificado = g.justificados[dk]?.tipo;
           celdas[dk] = {
-            estado: esDescanso ? "descanso" : "sin", entrada: null, salida: null, horas: 0,
+            estado: justificado ?? (esDescanso ? "descanso" : "sin"), entrada: null, salida: null, horas: 0,
             salida_comida: null, regreso_comida: null, minutos_comida: 0,
             zona_entrada: null, zona_salida: null, zona_salida_comida: null, zona_regreso_comida: null,
           };
@@ -3113,6 +3129,8 @@ const TabSemaforo: React.FC<{ soloEncargados?: boolean }> = ({ soloEncargados = 
       <Box display="flex" flexWrap="wrap" gap={2} mb={1.5}>
         <MuestraLeyenda bg={COLOR_CUADRO.sin.bg} borde={COLOR_CUADRO.sin.borde} etiqueta="Sin check-in" />
         <MuestraLeyenda bg={COLOR_CUADRO.descanso.bg} borde={COLOR_CUADRO.descanso.borde} etiqueta="Descanso" />
+        <MuestraLeyenda bg={ESTILO_JUSTIFICADO.dia_extra.color} borde={ESTILO_JUSTIFICADO.dia_extra.color} etiqueta="Día extra" />
+        <MuestraLeyenda bg={ESTILO_JUSTIFICADO.vacaciones.color} borde={ESTILO_JUSTIFICADO.vacaciones.color} etiqueta="Vacaciones" />
         <MuestraLeyenda bg={COLOR_ZONA.dentro.bg} borde={COLOR_ZONA.dentro.texto} etiqueta="En zona" />
         <MuestraLeyenda bg={COLOR_ZONA.fuera.bg} borde={COLOR_ZONA.fuera.texto} etiqueta="Fuera de zona" />
         <MuestraLeyenda bg={COLOR_ZONA.sin.bg} borde="#cbd5e1" texto="—" etiqueta="Sin check-out" />
@@ -3157,6 +3175,8 @@ const TabSemaforo: React.FC<{ soloEncargados?: boolean }> = ({ soloEncargados = 
                       <TableCell key={dk} align="center" sx={cell}>
                         {c.entrada || c.salida ? (
                           <CeldaDividida c={c} />
+                        ) : c.estado === "dia_extra" || c.estado === "vacaciones" ? (
+                          <EtiquetaJustificado tipo={c.estado} />
                         ) : (
                           <CuadroSemaforo estado={c.estado === "descanso" ? "descanso" : "sin"} />
                         )}
