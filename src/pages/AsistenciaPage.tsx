@@ -43,6 +43,7 @@ import RestaurantIcon from "@mui/icons-material/Restaurant";
 import axios from "axios";
 import * as XLSX from "xlsx";
 import { DiaTrabajo } from "../Types";
+import { acreditarHastaJornada } from "../utils/justificarJornada";
 
 const API = "/api";
 
@@ -209,7 +210,11 @@ interface EmpleadoAcumuladoSemanal {
   sueldo_base?: number | null;
   descansos?: string[];
   rol?: string | null;
+  // Días del ciclo con vacaciones o día extra (tomada/autorizada) de su nombre_englobado
+  vacaciones?: Record<string, TipoJustificado>;
 }
+
+type TipoJustificado = "vacaciones" | "dia_extra";
 
 interface EstadoCandado {
   aplica_candado: boolean;
@@ -247,6 +252,13 @@ interface GrupoAcumulado {
   descansos: string[];
   modulos: string; // módulos (o tienda si es Cadenas) de sus cuentas, separados por " · "
   horarios: Record<string, HorarioDelDia | null>; // horario aplicado a cada día (incluye la regla 'rola')
+  // Solo Acumulado semanal (justificarVacaciones): días SIN check-in cubiertos por vacaciones / día extra,
+  // con las horas acreditadas EFECTIVAS: las de su horario de ese día (0 si descanso o sin horario) topadas a lo que
+  // le falte para su jornada (acreditarHastaJornada)
+  // hor = horario con el que se acreditó (el capturado para ese día de la semana); es el que muestra la celda
+  justificados: Record<string, { tipo: TipoJustificado; horas: number; hor: HorarioDelDia | null }>;
+  // Días CON check-in que además tenían vacaciones / día extra (solo aviso, no se acreditan horas)
+  avisosVacacion: Record<string, TipoJustificado>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -372,6 +384,12 @@ const horasEfectivas = (horas: number, entradaISO: string | null, hor: HorarioDe
   const anticipo = inicio - llegada;
   if (anticipo >= MIN_ANTICIPO_CUBRE_TURNO) return horas;
   return Math.max(0, horas - anticipo / 60);
+};
+
+// Acumulado semanal: días justificados por vacaciones / día extra (mismos colores que Vacaciones)
+const ESTILO_JUSTIFICADO: Record<TipoJustificado, { texto: string; aviso: string; color: string; fondo: string }> = {
+  dia_extra: { texto: "DÍA EXTRA", aviso: "día extra", color: "#EF6C00", fondo: "#FFF3E0" },
+  vacaciones: { texto: "VACACIONES", aviso: "vacaciones", color: "#6A1B9A", fondo: "#F3E5F5" },
 };
 
 const LineaHorario: React.FC<{ hor: HorarioDelDia | null }> = ({ hor }) => {
@@ -2199,6 +2217,8 @@ const agruparAcumulado = (
   horariosPorUsuario: Map<number, DiaTrabajo[]>,
   moduloPorUsuario: Map<number, string>,
   rolaPorUsuario: Map<number, boolean>,
+  // Solo Acumulado semanal: cruzar con vacaciones / días extra (el Semáforo no los usa)
+  justificarVacaciones = false,
 ): GrupoAcumulado[] => {
   type Acc = {
     ids: number[];
@@ -2212,6 +2232,7 @@ const agruparAcumulado = (
       crudos: { horas: number; entrada: string | null }[];
     }>;
     descansos: Set<string>;
+    vacaciones: Record<string, TipoJustificado>;
   };
   const map = new Map<string, Acc>();
 
@@ -2227,6 +2248,7 @@ const agruparAcumulado = (
         nombre_completo: f.nombre_completo || f.username,
         diasAgg: {},
         descansos: new Set<string>(),
+        vacaciones: {},
       });
     }
     const g = map.get(key)!;
@@ -2234,6 +2256,12 @@ const agruparAcumulado = (
     g.jornadas.push(f.jornada_fija ?? 0);
     g.sueldos.push(f.sueldo_base ?? 0);
     for (const fd of f.descansos ?? []) g.descansos.add(fd);
+    // Todas las cuentas de la persona traen lo mismo (es por nombre_englobado); se junta una sola vez por día
+    if (justificarVacaciones) {
+      for (const [fd, tipo] of Object.entries(f.vacaciones ?? {})) {
+        if (!g.vacaciones[fd]) g.vacaciones[fd] = tipo;
+      }
+    }
 
     for (const [dk, dia] of Object.entries(f.dias)) {
       if (!g.diasAgg[dk]) {
@@ -2300,10 +2328,23 @@ const agruparAcumulado = (
         if (finDeSemana) Object.assign(horarios, finDeSemana);
       }
 
+      const justificados: GrupoAcumulado["justificados"] = {};
+      const avisosVacacion: GrupoAcumulado["avisosVacacion"] = {};
       for (const [dk, d] of Object.entries(g.diasAgg)) {
+        const tipoVac = g.vacaciones[dk];
         if (d.count === 0) {
           dias[dk] = null;
+          if (tipoVac) {
+            // Sin check-in y con vacaciones / día extra: horas de su horario capturado para ESE día de la
+            // semana (horario_semanal, sin la regla 'rola'); descanso o sin horario → 0.
+            // Abajo se topan para que solo completen la jornada.
+            const hor = horarioDelDia(horario, dk);
+            const horas = hor?.tipo === "turno" ? Math.round(hor.programadas * 100) / 100 : 0;
+            justificados[dk] = { tipo: tipoVac, horas, hor };
+          }
         } else {
+          // Con check-in cuentan solo sus horas reales; el aviso es informativo
+          if (tipoVac) avisosVacacion[dk] = tipoVac;
           // Sin horario / descanso → horasEfectivas devuelve las horas crudas (igual que antes)
           const hor = horarios[dk] ?? null;
           const horasDia = d.crudos.reduce((s, c) => s + horasEfectivas(c.horas, c.entrada, hor), 0);
@@ -2323,7 +2364,15 @@ const agruparAcumulado = (
         }
       }
 
-      total_horas = Math.round(total_horas * 100) / 100;
+      // Lo justificado solo completa la jornada: nunca genera H. Extra ni $ Pago positivos
+      // (esos salen solo de horas reales). En la celda se muestran las horas efectivas.
+      const acreditado = acreditarHastaJornada(
+        total_horas,
+        jornada,
+        Object.entries(justificados).map(([fecha, j]) => ({ fecha, horas: j.horas })),
+      );
+      for (const [fecha, horas] of Object.entries(acreditado.efectivas)) justificados[fecha].horas = horas;
+      total_horas = acreditado.totalHoras;
       const horas_extra =
         jornada !== null
           ? Math.round((total_horas - jornada) * 100) / 100
@@ -2335,7 +2384,10 @@ const agruparAcumulado = (
         new Set(g.ids.map((id) => moduloPorUsuario.get(id)).filter((m): m is string => !!m))
       ).join(" · ");
 
-      return { key, ids: g.ids, nombre_completo: g.nombre_completo, dias, total_horas, jornada, horas_extra, sueldo_base, descansos: Array.from(g.descansos), modulos, horarios };
+      return {
+        key, ids: g.ids, nombre_completo: g.nombre_completo, dias, total_horas, jornada, horas_extra, sueldo_base,
+        descansos: Array.from(g.descansos), modulos, horarios, justificados, avisosVacacion,
+      };
     });
 };
 
@@ -2386,7 +2438,7 @@ const TabAcumulado: React.FC = () => {
 
   // ── Agrupar por nombre_englobado ?? username, filtrar ^[AC]\d+ ───────────────
   const grupos = useMemo(
-    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario),
+    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario, true),
     [filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario]
   );
 
@@ -2565,8 +2617,15 @@ const TabAcumulado: React.FC = () => {
                       const dia = grupo.dias[diaKey];
                       const hor = grupo.horarios[diaKey] ?? null;
                       const estiloHoras = dia ? estiloHorasVsHorario(dia.horas, hor) : undefined;
+                      const justificado = dia ? undefined : grupo.justificados[diaKey];
+                      const estiloJust = justificado ? ESTILO_JUSTIFICADO[justificado.tipo] : undefined;
+                      const aviso = dia ? grupo.avisosVacacion[diaKey] : undefined;
                       return (
-                        <TableCell key={diaKey} align="center" sx={{ ...cellBase, minWidth: 120 }}>
+                        <TableCell
+                          key={diaKey}
+                          align="center"
+                          sx={{ ...cellBase, minWidth: 120, ...(estiloJust ? { bgcolor: estiloJust.fondo } : {}) }}
+                        >
                           {dia ? (
                             <Box lineHeight={1.3}>
                               {!dia.multiple && (
@@ -2582,7 +2641,22 @@ const TabAcumulado: React.FC = () => {
                                   Comida {dia.minutos_comida} min
                                 </Box>
                               )}
+                              {aviso && (
+                                <Box sx={{ fontSize: 11, fontWeight: 600, color: "#b45309", whiteSpace: "nowrap" }}>
+                                  ⚠ tenía {ESTILO_JUSTIFICADO[aviso].aviso}
+                                </Box>
+                              )}
                               <LineaHorario hor={hor} />
+                            </Box>
+                          ) : justificado && estiloJust ? (
+                            <Box lineHeight={1.3}>
+                              <Box sx={{ fontSize: 13, fontWeight: 700, color: "#fff", bgcolor: estiloJust.color, borderRadius: 1, py: 0.3 }}>
+                                {estiloJust.texto}
+                              </Box>
+                              <Box sx={{ fontSize: 13, fontWeight: 700, color: estiloJust.color, mt: 0.5, whiteSpace: "nowrap" }}>
+                                {justificado.horas.toFixed(2)}h (justificado)
+                              </Box>
+                              <LineaHorario hor={justificado.hor} />
                             </Box>
                           ) : grupo.descansos.includes(diaKey) ? (
                             <>
