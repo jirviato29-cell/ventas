@@ -44,6 +44,7 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import { DiaTrabajo } from "../Types";
 import { acreditarHastaJornada } from "../utils/justificarJornada";
+import { horasRealesDelDia } from "../utils/horasPorPersona";
 
 const API = "/api";
 
@@ -2229,7 +2230,7 @@ const agruparAcumulado = (
       horas: number; count: number; entrada: string | null; salida: string | null; minutos_comida: number;
       salida_comida: string | null; regreso_comida: string | null; minutos_comida_cuenta: number;
       zona_salida_comida: boolean | null; zona_regreso_comida: boolean | null;
-      crudos: { horas: number; entrada: string | null }[];
+      crudos: { horas: number; entrada: string | null; salida: string | null; salida_comida: string | null; regreso_comida: string | null }[];
     }>;
     descansos: Set<string>;
     vacaciones: Record<string, TipoJustificado>;
@@ -2276,7 +2277,10 @@ const agruparAcumulado = (
         d.horas += dia.horas;
         d.count += 1;
         d.minutos_comida += dia.minutos_comida ?? 0; // solo informativo: dia.horas ya viene neta
-        d.crudos.push({ horas: dia.horas, entrada: dia.entrada });
+        d.crudos.push({
+          horas: dia.horas, entrada: dia.entrada, salida: dia.salida,
+          salida_comida: dia.salida_comida ?? null, regreso_comida: dia.regreso_comida ?? null,
+        });
         if (dia.salida_comida && !d.salida_comida) {
           d.salida_comida = dia.salida_comida;
           d.regreso_comida = dia.regreso_comida ?? null;
@@ -2285,14 +2289,9 @@ const agruparAcumulado = (
           d.zona_salida_comida = dia.dentro_de_zona_salida_comida ?? null;
           d.zona_regreso_comida = dia.dentro_de_zona_regreso_comida ?? null;
         }
-        if (d.count === 1) {
-          d.entrada = dia.entrada;
-          d.salida = dia.salida;
-        } else {
-          // 2+ perfiles activos este día → no mostrar tiempos individuales
-          d.entrada = null;
-          d.salida = null;
-        }
+        // Con 2+ cuentas el día, entrada y salida se recalculan abajo (más temprana ▶ más tarde)
+        d.entrada = dia.entrada;
+        d.salida = dia.salida;
       }
     }
   }
@@ -2347,12 +2346,17 @@ const agruparAcumulado = (
           if (tipoVac) avisosVacacion[dk] = tipoVac;
           // Sin horario / descanso → horasEfectivas devuelve las horas crudas (igual que antes)
           const hor = horarios[dk] ?? null;
-          const horasDia = d.crudos.reduce((s, c) => s + horasEfectivas(c.horas, c.entrada, hor), 0);
+          // Varias cuentas el mismo día: unión de intervalos (lo encimado no se cuenta dos veces);
+          // sin encime da la misma suma de siempre. Una sola cuenta: sus horas efectivas, como antes.
+          const real = horasRealesDelDia(
+            d.crudos.map((c) => ({ ...c, efectivas: horasEfectivas(c.horas, c.entrada, hor) })),
+          );
+          const horasDia = real.horas;
           total_horas += horasDia;
           dias[dk] = {
             horas: Math.round(horasDia * 100) / 100,
-            entrada: d.entrada,
-            salida: d.salida,
+            entrada: d.count > 1 ? real.entrada : d.entrada,
+            salida: d.count > 1 ? real.salida : d.salida,
             multiple: d.count > 1,
             minutos_comida: d.minutos_comida,
             salida_comida: d.salida_comida,
@@ -2628,11 +2632,10 @@ const TabAcumulado: React.FC = () => {
                         >
                           {dia ? (
                             <Box lineHeight={1.3}>
-                              {!dia.multiple && (
-                                <Box sx={{ fontSize: 13, whiteSpace: "nowrap", color: "#1e293b" }}>
-                                  {formatHora24(dia.entrada)} ▶ {formatHora24(dia.salida)}
-                                </Box>
-                              )}
+                              {/* Con varias cuentas: entrada más temprana ▶ salida más tarde */}
+                              <Box sx={{ fontSize: 13, whiteSpace: "nowrap", color: "#1e293b" }}>
+                                {formatHora24(dia.entrada)} ▶ {formatHora24(dia.salida)}
+                              </Box>
                               <Box sx={{ fontSize: 14, fontWeight: 700, color: "#64748b", ...estiloHoras }}>
                                 {dia.horas.toFixed(2)}h
                               </Box>
