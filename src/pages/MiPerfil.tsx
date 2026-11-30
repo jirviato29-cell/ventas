@@ -49,6 +49,7 @@ import MisDatosPerfil, {
 } from "../components/MisDatosPerfil";
 import MisSolicitudesVacaciones, { mensajeError } from "../components/MisSolicitudesVacaciones";
 import PanelControlVacaciones from "../components/PanelControlVacaciones";
+import VacacionesTomadas from "../components/VacacionesTomadas";
 import { useAccesoMiPerfil } from "../components/useAccesoMiPerfil";
 
 const AZUL = "#0A2878";
@@ -2375,7 +2376,7 @@ const MiPerfil = () => {
 
   return (
     // Con el botón flotante del piloto, espacio extra abajo para que no tape la tabla.
-    // "Mis solicitudes" y "Panel de control" de admin usan todo el ancho, como Gestión de Usuarios
+    // "Mis solicitudes", "Tomadas" y "Panel de control" de admin usan todo el ancho, como Gestión de Usuarios
     <Container
       maxWidth={pestana >= 2 && !vistaPiloto ? false : "lg"}
       sx={{ mt: 4, mb: vistaPiloto && total > 0 && pestana === 1 ? 12 : 6 }}
@@ -2395,7 +2396,7 @@ const MiPerfil = () => {
         sx={{ mb: 3, borderBottom: "1px solid #e2e8f0" }}
       >
         {/* El azul va en el indicador y en cada Tab para ganarle al naranja del tema */}
-        {["Mis datos", "Selección de vacaciones", "Mis solicitudes", ...(esAdmin ? ["Panel de control"] : [])].map((texto) => (
+        {["Mis datos", "Selección de vacaciones", "Mis solicitudes", ...(esAdmin ? ["Tomadas", "Panel de control"] : [])].map((texto) => (
           <Tab
             key={texto}
             label={texto}
@@ -2848,7 +2849,9 @@ const MiPerfil = () => {
           <MisSolicitudesVacaciones personas={personas} cargandoPersonas={cargandoPersonas} />
         ))}
 
-      {pestana === 3 && esAdmin && <PanelControlVacaciones />}
+      {pestana === 3 && esAdmin && <VacacionesTomadas />}
+
+      {pestana === 4 && esAdmin && <PanelControlVacaciones />}
 
       <Dialog open={confirmando} onClose={() => !guardando && setConfirmando(false)} fullWidth maxWidth="xs">
         <DialogTitle>
