@@ -44,6 +44,7 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import { DiaTrabajo } from "../Types";
 import { acreditarHastaJornada } from "../utils/justificarJornada";
+import { decidirJustificadoFinDeSemana } from "../utils/justificarFinDeSemana";
 import { horasRealesDelDia } from "../utils/horasPorPersona";
 
 const API = "/api";
@@ -2329,15 +2330,44 @@ const agruparAcumulado = (
 
       const justificados: GrupoAcumulado["justificados"] = {};
       const avisosVacacion: GrupoAcumulado["avisosVacacion"] = {};
+      // Día justificado en sáb/dom: quien descansa en fin de semana (rola o descanso fijo sáb/dom)
+      // rola el descanso; vale su turno de fin de semana si descansó el OTRO día (justificarFinDeSemana).
+      const esRola = idConHorario !== undefined && !!rolaPorUsuario.get(idConHorario);
+      const descansaEnFinDeSemana = esRola || (horario ?? []).some((d) => {
+        const n = normalizarDia(d.dia ?? "");
+        return !!d.descanso && (n === "sabado" || n === "domingo");
+      });
+      const fechaDelOtroDiaFinDeSemana = (dk: string): string => {
+        const [y, m, d] = dk.split("-").map(Number);
+        const f = new Date(y, m - 1, d + (diaSemanaDeFecha(dk) === "sabado" ? 1 : -1));
+        return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+      };
+      const horarioJustificado = (dk: string): HorarioDelDia | null => {
+        const otro = fechaDelOtroDiaFinDeSemana(dk);
+        const decision = decidirJustificadoFinDeSemana(diaSemanaDeFecha(dk), descansaEnFinDeSemana, {
+          trabajo: (g.diasAgg[otro]?.count ?? 0) > 0,
+          descansoRegistrado: g.descansos.has(otro),
+          justificado: !!g.vacaciones[otro],
+        });
+        if (decision === null) return horarioDelDia(horario, dk);
+        if (decision === "descanso") return { tipo: "descanso", rola: esRola || undefined };
+        // Turno de fin de semana: el del sábado si tiene; si no, el del domingo
+        const sab = diaSemanaDeFecha(dk) === "sabado" ? dk : otro;
+        const dom = sab === dk ? otro : dk;
+        const hSab = horarioDelDia(horario, sab);
+        const hDom = horarioDelDia(horario, dom);
+        return hSab?.tipo === "turno" ? hSab : hDom?.tipo === "turno" ? hDom : horarioDelDia(horario, dk);
+      };
       for (const [dk, d] of Object.entries(g.diasAgg)) {
         const tipoVac = g.vacaciones[dk];
         if (d.count === 0) {
           dias[dk] = null;
           if (tipoVac) {
-            // Sin check-in y con vacaciones / día extra: horas de su horario capturado para ESE día de la
-            // semana (horario_semanal, sin la regla 'rola'); descanso o sin horario → 0.
+            // Sin check-in y con vacaciones / día extra: entre semana, horas de su horario capturado para
+            // ESE día; en sáb/dom con descanso de fin de semana, su turno de fin de semana si descansó
+            // el otro día (0 si lo trabajó). Descanso o sin horario → 0.
             // Abajo se topan para que solo completen la jornada.
-            const hor = horarioDelDia(horario, dk);
+            const hor = horarioJustificado(dk);
             const horas = hor?.tipo === "turno" ? Math.round(hor.programadas * 100) / 100 : 0;
             justificados[dk] = { tipo: tipoVac, horas, hor };
           }
