@@ -19,6 +19,8 @@ export interface NoLeidos {
   total: number;
   // Solo RH y encargados: solicitudes donde les falta marcar su columna (no viene si no revisa)
   por_revisar?: number;
+  // Solo quien atiende un canal de MENSAJES (Eli: cadenas, Evelyn: rh): mensajes de empleados sin leer
+  canal_atiende?: number;
 }
 
 // Quién PREGUNTA; si de verdad tiene MENSAJES lo contesta el backend

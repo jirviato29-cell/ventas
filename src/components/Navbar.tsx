@@ -170,7 +170,8 @@ const Navbar = () => {
   // MIS VACACIONES: lo decide el backend (piloto, o todos con VACACIONES_PARA_TODOS en Render)
   const accesoMiPerfil = useAccesoMiPerfil(rolToken);
   const verMensajes = estadoMensajes === "si";
-  const totalNoLeidos = verMensajes ? noLeidos?.total ?? 0 : 0;
+  // Quien atiende un canal (Eli / Evelyn) suma también lo pendiente de su bandeja
+  const totalNoLeidos = verMensajes ? (noLeidos?.total ?? 0) + (noLeidos?.canal_atiende ?? 0) : 0;
   // RH y encargados: el backend agrega por_revisar al contador; a los demás no les llega el campo
   const porRevisar = verMensajes && typeof noLeidos?.por_revisar === "number" ? noLeidos.por_revisar : null;
 

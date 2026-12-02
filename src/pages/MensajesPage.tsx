@@ -16,6 +16,8 @@ import {
   Tab,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
 import SendIcon from "@mui/icons-material/Send";
@@ -26,6 +28,9 @@ import DoneAllIcon from "@mui/icons-material/DoneAll";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
+import AttachFileIcon from "@mui/icons-material/AttachFile";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import CloseIcon from "@mui/icons-material/Close";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { obtenerRolDesdeToken } from "../components/Token";
@@ -74,6 +79,13 @@ interface MensajeApi {
   texto: string;
   creado_at: string | null;
   leido_at: string | null;
+  // Canales y adjuntos (los mensajes viejos traen archivo_* en null)
+  canal?: string;
+  canal_etiqueta?: string;
+  autor_nombre?: string | null;
+  archivo_url?: string | null; // URL firmada de 1 hora: no se guarda, se vuelve a pedir el hilo
+  archivo_nombre?: string | null;
+  archivo_tipo?: string | null;
 }
 interface ConversacionApi {
   clave: string;
@@ -84,6 +96,19 @@ interface ConversacionApi {
   ultimo_de_admin: boolean | null;
   // Si el último es mío: cuándo lo abrió la persona (null = todavía no)
   ultimo_leido_at?: string | null;
+  no_leidos: number;
+  canal?: string;
+  canal_etiqueta?: string;
+  ultimo_archivo_tipo?: string | null;
+}
+// GET /mensajes/canales (lado empleado): sus chats, uno por canal
+interface CanalApi {
+  canal: string;
+  etiqueta: string;
+  ultimo_texto: string | null;
+  ultimo_at: string | null;
+  ultimo_de_admin: boolean | null;
+  ultimo_archivo_tipo: string | null;
   no_leidos: number;
 }
 // GET /mensajes/grupos: personas = a quienes les llega (tienen MENSAJES); en_grupo = todas las del grupo
@@ -100,6 +125,88 @@ const momento = (iso: string | null) => {
   if (!iso) return "";
   const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
   return d.toLocaleString("es-MX", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+// Canales fijos del chat (mismo mapa que el backend)
+const CANALES: Record<string, string> = {
+  operaciones: "Gerente de Operaciones y Comisiones",
+  cadenas: "Eli · Gerente de Cadenas",
+  rh: "Evelyn · Recursos Humanos",
+};
+const OPCIONES_CANAL_ADMIN = [
+  { canal: "operaciones", texto: "Operaciones" },
+  { canal: "cadenas", texto: "Cadenas" },
+  { canal: "rh", texto: "RH" },
+];
+
+// ── Adjuntos: fotos (se comprimen en el navegador) y PDF (tal cual) ──
+const TIPOS_ADJUNTO = "image/jpeg,image/png,image/webp,application/pdf";
+const ADJUNTO_MAXIMO = 5 * 1024 * 1024;
+const LADO_MAXIMO = 1600;
+const CALIDAD_JPEG = 0.8;
+const MSG_TIPO = "Solo se pueden enviar fotos (JPG, PNG o WEBP) o archivos PDF.";
+const MSG_PESO = "El archivo pesa más de 5 MB. Envía uno más ligero.";
+// La URL firmada dura 1 hora: con el hilo abierto se reutiliza hasta 45 min para no recargar la foto cada minuto
+const URL_VIGENTE_MS = 45 * 60 * 1000;
+
+const esImagen = (tipo?: string | null) => !!tipo && tipo.startsWith("image/");
+
+/** Lado mayor máx 1600 px, JPEG calidad 0.8 (fondo blanco para PNG transparentes). */
+const comprimirFoto = (file: File): Promise<File> =>
+  new Promise((resolve, reject) => {
+    const origen = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(origen);
+      reject(new Error("No se pudo leer la foto. Intenta con otra."));
+    };
+    img.onload = () => {
+      URL.revokeObjectURL(origen);
+      const lado = Math.max(img.naturalWidth, img.naturalHeight);
+      const factor = lado > LADO_MAXIMO ? LADO_MAXIMO / lado : 1;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * factor));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * factor));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("No se pudo procesar la foto."));
+        return;
+      }
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error("No se pudo procesar la foto."));
+            return;
+          }
+          const base = file.name.replace(/\.[^.]*$/, "") || "foto";
+          resolve(new File([blob], `${base}.jpg`, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        CALIDAD_JPEG
+      );
+    };
+    img.src = origen;
+  });
+
+const prepararAdjunto = async (file: File): Promise<File> => {
+  if (!TIPOS_ADJUNTO.split(",").includes(file.type)) throw new Error(MSG_TIPO);
+  const listo = file.type === "application/pdf" ? file : await comprimirFoto(file);
+  if (listo.size > ADJUNTO_MAXIMO) throw new Error(MSG_PESO);
+  return listo;
+};
+
+const tamano = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+// Último mensaje de una lista: si fue un archivo sin texto, "📷 Foto" / "📄 PDF"
+const textoUltimo = (texto: string | null, tipo?: string | null) => {
+  const icono = tipo ? (tipo === "application/pdf" ? "📄" : "📷") : "";
+  if (texto) return icono ? `${icono} ${texto}` : texto;
+  if (tipo) return `${icono} ${tipo === "application/pdf" ? "PDF" : "Foto"}`;
+  return null;
 };
 
 const COLOR_TIPO: Record<string, string> = {
@@ -461,6 +568,74 @@ const ListaAvisos: React.FC<{ esAdmin: boolean; conEnlace: boolean }> = ({ esAdm
 };
 
 // ───────────────────────────── Chat ─────────────────────────────
+// Foto (miniatura que se abre grande) o tarjeta de PDF dentro de la burbuja
+const AdjuntoBurbuja: React.FC<{ m: MensajeApi; mio: boolean; onAmpliar: (url: string) => void }> = ({ m, mio, onAmpliar }) => {
+  if (!m.archivo_url) {
+    return (
+      <Typography sx={{ fontSize: 13, fontStyle: "italic", color: mio ? "#dbeafe" : "#94a3b8", mb: m.texto ? 0.5 : 0 }}>
+        Archivo no disponible por ahora
+      </Typography>
+    );
+  }
+  if (esImagen(m.archivo_tipo)) {
+    const url = m.archivo_url;
+    return (
+      <Box
+        component="img"
+        src={url}
+        alt={m.archivo_nombre || "Foto"}
+        onClick={() => onAmpliar(url)}
+        sx={{
+          display: "block",
+          width: 220,
+          maxWidth: "100%",
+          maxHeight: 280,
+          objectFit: "cover",
+          borderRadius: 1.5,
+          cursor: "zoom-in",
+          bgcolor: "#e2e8f0",
+          mb: m.texto ? 0.75 : 0,
+        }}
+      />
+    );
+  }
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        p: 1,
+        borderRadius: 1.5,
+        bgcolor: mio ? "rgba(255,255,255,0.15)" : "#f1f5f9",
+        mb: m.texto ? 0.75 : 0,
+        minWidth: 0,
+      }}
+    >
+      <PictureAsPdfIcon sx={{ color: mio ? "#fff" : "#C62828", flexShrink: 0 }} />
+      <Typography sx={{ fontSize: 13, fontWeight: 600, flex: 1, minWidth: 0 }} noWrap title={m.archivo_nombre || "PDF"}>
+        {m.archivo_nombre || "Documento.pdf"}
+      </Typography>
+      <Button
+        component="a"
+        href={m.archivo_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        size="small"
+        variant={mio ? "outlined" : "contained"}
+        disableElevation
+        sx={{
+          flexShrink: 0,
+          fontWeight: 700,
+          ...(mio ? { color: "#fff", borderColor: "#fff" } : { bgcolor: AZUL, "&:hover": { bgcolor: "#0D47A1" } }),
+        }}
+      >
+        Abrir
+      </Button>
+    </Box>
+  );
+};
+
 interface ChatProps {
   url: string; // GET y POST de la conversación
   soyAdmin: boolean;
@@ -468,15 +643,28 @@ interface ChatProps {
   puedeEscribir: boolean;
   onCambio?: () => void;
   onVolver?: () => void;
+  // Campos extra del POST de texto (p. ej. { canal } en /mis-mensajes)
+  cuerpo?: Record<string, string>;
+  // Con esto aparece el clip: POST /mensajes/archivo con canal (y clave si responde quien atiende)
+  adjunto?: { canal?: string; clave?: string };
+  // Texto con la conversación vacía
+  vacio?: string;
 }
 
-const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCambio, onVolver }) => {
+const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCambio, onVolver, cuerpo, adjunto: destinoAdjunto, vacio }) => {
   const [mensajes, setMensajes] = useState<MensajeApi[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hayAnteriores, setHayAnteriores] = useState(false);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Archivo listo para mandar (ya comprimido) con su vista previa
+  const [adjunto, setAdjunto] = useState<{ archivo: File; vista: string | null } | null>(null);
+  const [preparando, setPreparando] = useState(false);
+  const [ampliada, setAmpliada] = useState<string | null>(null);
+  const archivoRef = useRef<HTMLInputElement | null>(null);
+  // id -> URL firmada y cuándo llegó (solo mientras el hilo está abierto; nunca se guarda)
+  const urlsRef = useRef<Map<number, { url: string; en: number }>>(new Map());
   const finRef = useRef<HTMLDivElement | null>(null);
   const bajarRef = useRef(true);
   const cargadoRef = useRef(false);
@@ -490,6 +678,15 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
         const r = await axios.get<MensajeApi[]>(url, {
           headers: authH(),
           params: { limite: LIMITE, ...(antesDe ? { antes_de: antesDe } : {}) },
+        });
+        // Misma foto con URL nueva cada minuto: se conserva la que ya está mientras siga vigente
+        const ahora = Date.now();
+        r.data = r.data.map((m) => {
+          if (!m.archivo_url) return m;
+          const previa = urlsRef.current.get(m.id);
+          if (previa && ahora - previa.en < URL_VIGENTE_MS) return { ...m, archivo_url: previa.url };
+          urlsRef.current.set(m.id, { url: m.archivo_url, en: ahora });
+          return m;
         });
         if (antesDe) {
           bajarRef.current = false;
@@ -528,6 +725,8 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
     setMensajes([]);
     setCargando(true);
     setTexto("");
+    setAdjunto(null);
+    urlsRef.current = new Map();
     bajarRef.current = true;
     cargadoRef.current = false;
     ultimoIdRef.current = null;
@@ -539,18 +738,58 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
     if (bajarRef.current) finRef.current?.scrollIntoView?.({ block: "end" });
   }, [mensajes]);
 
+  // La vista previa usa un object URL: se libera al quitarla o al cambiar de archivo
+  useEffect(() => {
+    const vista = adjunto?.vista;
+    return () => {
+      if (vista) URL.revokeObjectURL(vista);
+    };
+  }, [adjunto]);
+
+  const elegirArchivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const elegido = e.target.files?.[0];
+    e.target.value = ""; // permite volver a elegir el mismo archivo
+    if (!elegido) return;
+    setError(null);
+    setPreparando(true);
+    try {
+      const listo = await prepararAdjunto(elegido);
+      setAdjunto({ archivo: listo, vista: esImagen(listo.type) ? URL.createObjectURL(listo) : null });
+    } catch (err) {
+      setAdjunto(null);
+      setError(err instanceof Error ? err.message : "No se pudo preparar el archivo.");
+    } finally {
+      setPreparando(false);
+    }
+  };
+
   const enviar = async () => {
     const limpio = texto.trim();
-    if (!limpio || enviando) return;
+    if ((!limpio && !adjunto) || enviando || preparando) return;
     setEnviando(true);
     try {
-      const r = await axios.post<MensajeApi>(url, { texto: limpio }, { headers: authH() });
+      let nuevo: MensajeApi;
+      if (adjunto && destinoAdjunto) {
+        const datos = new FormData();
+        datos.append("archivo", adjunto.archivo);
+        if (limpio) datos.append("texto", limpio);
+        if (destinoAdjunto.canal) datos.append("canal", destinoAdjunto.canal);
+        if (destinoAdjunto.clave) datos.append("clave", destinoAdjunto.clave);
+        const r = await axios.post<MensajeApi>("/api/mensajes/archivo", datos, { headers: authH() });
+        nuevo = r.data;
+        if (nuevo.archivo_url) urlsRef.current.set(nuevo.id, { url: nuevo.archivo_url, en: Date.now() });
+        setAdjunto(null);
+      } else {
+        const r = await axios.post<MensajeApi>(url, { texto: limpio, ...(cuerpo ?? {}) }, { headers: authH() });
+        nuevo = r.data;
+      }
       bajarRef.current = true;
-      setMensajes((prev) => [...prev, r.data]);
+      setMensajes((prev) => [...prev, nuevo]);
       setTexto("");
       setError(null);
       onCambio?.();
     } catch (e) {
+      // 400 del backend (tipo, peso, texto...): su mensaje tal cual
       setError(mensajeError(e, "No se pudo enviar el mensaje."));
     } finally {
       setEnviando(false);
@@ -583,7 +822,7 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
         )}
         {!cargando && mensajes.length === 0 && (
           <Typography sx={{ color: "#94a3b8", textAlign: "center", mt: 4 }}>
-            {soyAdmin ? "Todavía no hay mensajes con esta persona." : "Todavía no hay mensajes. Escribe a administración."}
+            {vacio ?? (soyAdmin ? "Todavía no hay mensajes con esta persona." : "Todavía no hay mensajes. Escribe a administración.")}
           </Typography>
         )}
         {mensajes.map((m) => {
@@ -607,7 +846,10 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
                 {soyAdmin && mio && (
                   <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#bfdbfe" }}>{m.autor}</Typography>
                 )}
-                <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 15 }}>{m.texto}</Typography>
+                {m.archivo_tipo && <AdjuntoBurbuja m={m} mio={mio} onAmpliar={setAmpliada} />}
+                {m.texto && (
+                  <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 15 }}>{m.texto}</Typography>
+                )}
                 <Typography sx={{ fontSize: 11, textAlign: "right", color: mio ? "#dbeafe" : "#94a3b8" }}>
                   {momento(m.creado_at)}
                   {ultimoMioLeido?.id === m.id && " · Leído"}
@@ -619,7 +861,54 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
         <div ref={finRef} />
       </Box>
       {error && <Alert severity="error" sx={{ mx: 2, mt: 1 }}>{error}</Alert>}
-      <Box sx={{ p: 1.5, borderTop: "1px solid #e2e8f0", display: "flex", gap: 1, alignItems: "flex-end" }}>
+      {adjunto && (
+        <Box sx={{ px: 1.5, pt: 1, display: "flex", alignItems: "center", gap: 1.25, borderTop: "1px solid #e2e8f0" }}>
+          {adjunto.vista ? (
+            <Box
+              component="img"
+              src={adjunto.vista}
+              alt="Vista previa"
+              sx={{ width: 56, height: 56, objectFit: "cover", borderRadius: 1.5, flexShrink: 0 }}
+            />
+          ) : (
+            <PictureAsPdfIcon sx={{ color: "#C62828", fontSize: 40, flexShrink: 0 }} />
+          )}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }} noWrap>
+              {adjunto.archivo.name}
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: "#64748b" }}>
+              {tamano(adjunto.archivo.size)} · Puedes agregar un texto
+            </Typography>
+          </Box>
+          <IconButton size="small" aria-label="Quitar archivo" onClick={() => setAdjunto(null)} disabled={enviando}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      )}
+      <Box
+        sx={{
+          p: { xs: 1, sm: 1.5 },
+          borderTop: adjunto ? "none" : "1px solid #e2e8f0",
+          display: "flex",
+          gap: { xs: 0.5, sm: 1 },
+          alignItems: "flex-end",
+        }}
+      >
+        {destinoAdjunto && puedeEscribir && (
+          <>
+            {/* Sin "capture": en el celular deja elegir galería o cámara */}
+            <input ref={archivoRef} type="file" accept={TIPOS_ADJUNTO} hidden onChange={elegirArchivo} />
+            <IconButton
+              aria-label="Adjuntar foto o PDF"
+              onClick={() => archivoRef.current?.click()}
+              disabled={enviando || preparando}
+              sx={{ color: AZUL, flexShrink: 0 }}
+            >
+              {preparando ? <CircularProgress size={20} /> : <AttachFileIcon />}
+            </IconButton>
+          </>
+        )}
         <TextField
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
@@ -630,7 +919,9 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
               enviar();
             }
           }}
-          placeholder={puedeEscribir ? "Escribe un mensaje…" : "Esta persona todavía no tiene MENSAJES"}
+          placeholder={
+            !puedeEscribir ? "Esta persona todavía no tiene MENSAJES" : adjunto ? "Texto opcional…" : "Escribe un mensaje…"
+          }
           disabled={!puedeEscribir || enviando}
           multiline
           maxRows={4}
@@ -641,13 +932,27 @@ const Chat: React.FC<ChatProps> = ({ url, soyAdmin, titulo, puedeEscribir, onCam
         <Button
           variant="contained"
           onClick={enviar}
-          disabled={!puedeEscribir || enviando || !texto.trim()}
-          endIcon={<SendIcon />}
-          sx={{ bgcolor: AZUL, "&:hover": { bgcolor: "#0D47A1" }, flexShrink: 0 }}
+          disabled={!puedeEscribir || enviando || preparando || (!texto.trim() && !adjunto)}
+          endIcon={enviando ? undefined : <SendIcon />}
+          sx={{ bgcolor: AZUL, "&:hover": { bgcolor: "#0D47A1" }, flexShrink: 0, px: { xs: 1.25, sm: 2 } }}
         >
-          Enviar
+          {enviando ? "Enviando…" : "Enviar"}
         </Button>
       </Box>
+      <Dialog open={ampliada !== null} onClose={() => setAmpliada(null)} maxWidth="lg">
+        <Box sx={{ position: "relative", bgcolor: "#000" }}>
+          <IconButton
+            aria-label="Cerrar"
+            onClick={() => setAmpliada(null)}
+            sx={{ position: "absolute", top: 8, right: 8, color: "#fff", bgcolor: "rgba(0,0,0,0.45)", "&:hover": { bgcolor: "rgba(0,0,0,0.65)" } }}
+          >
+            <CloseIcon />
+          </IconButton>
+          {ampliada && (
+            <Box component="img" src={ampliada} alt="Foto" sx={{ display: "block", maxWidth: "100%", maxHeight: "85vh", mx: "auto" }} />
+          )}
+        </Box>
+      </Dialog>
     </Paper>
   );
 };
@@ -866,7 +1171,9 @@ const MensajesAdmin: React.FC = () => {
               {c.nombre || c.clave} · {c.clave}
             </Typography>
             <Typography sx={{ fontSize: 13, color: c.no_leidos ? "#1e293b" : "#64748b", fontWeight: c.no_leidos ? 600 : 400 }} noWrap>
-              {c.ultimo_texto ? `${c.ultimo_de_admin ? "Tú: " : ""}${c.ultimo_texto}` : "Sin mensajes"}
+              {textoUltimo(c.ultimo_texto, c.ultimo_archivo_tipo)
+                ? `${c.ultimo_de_admin ? "Tú: " : ""}${textoUltimo(c.ultimo_texto, c.ultimo_archivo_tipo)}`
+                : "Sin mensajes"}
             </Typography>
           </Box>
           <Box sx={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 0.5 }}>
@@ -923,6 +1230,7 @@ const MensajesAdmin: React.FC = () => {
               puedeEscribir={actual.tiene_acceso}
               onCambio={cargar}
               onVolver={() => setAbierta(null)}
+              adjunto={{ canal: "operaciones", clave: actual.clave }}
             />
           ) : (
             <Paper
@@ -1017,6 +1325,343 @@ const MensajesAdmin: React.FC = () => {
   );
 };
 
+// ───────────── Canales: lista tipo WhatsApp, bandeja de atención y selector de admin ─────────────
+
+// Globito azul de no leídos en una fila
+const GlobitoNoLeidos: React.FC<{ n: number }> = ({ n }) =>
+  n > 0 ? (
+    <Box
+      sx={{
+        minWidth: 20,
+        height: 20,
+        px: 0.75,
+        borderRadius: 999,
+        bgcolor: AZUL,
+        color: "#fff",
+        fontSize: 11,
+        fontWeight: 800,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+      aria-label={`${n} sin leer`}
+    >
+      {n > 99 ? "99+" : n}
+    </Box>
+  ) : null;
+
+// Una fila de la lista (chat del empleado o conversación de atención)
+const FilaChat: React.FC<{
+  titulo: string;
+  ultimo: string | null;
+  hora: string | null;
+  noLeidos: number;
+  activa: boolean;
+  inicial?: string;
+  onAbrir: () => void;
+}> = ({ titulo, ultimo, hora, noLeidos, activa, inicial, onAbrir }) => (
+  <Box
+    role="button"
+    tabIndex={0}
+    onClick={onAbrir}
+    onKeyDown={(e) => e.key === "Enter" && onAbrir()}
+    sx={{
+      px: 1.5,
+      py: 1.25,
+      borderBottom: "1px solid #f1f5f9",
+      borderLeft: `3px solid ${noLeidos > 0 ? AZUL : "transparent"}`,
+      cursor: "pointer",
+      bgcolor: activa ? "#e3f2fd" : noLeidos > 0 ? "#eff6ff" : "transparent",
+      "&:hover": { bgcolor: activa ? "#e3f2fd" : noLeidos > 0 ? "#dbeafe" : "#f8fafc" },
+      display: "flex",
+      alignItems: "center",
+      gap: 1.25,
+    }}
+  >
+    {inicial && (
+      <Box
+        sx={{
+          width: 40,
+          height: 40,
+          borderRadius: "50%",
+          bgcolor: AZUL,
+          color: "#fff",
+          fontWeight: 800,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        {inicial}
+      </Box>
+    )}
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography sx={{ fontWeight: noLeidos ? 800 : 600, color: "#1e293b", fontSize: 14 }} noWrap>
+        {titulo}
+      </Typography>
+      <Typography sx={{ fontSize: 13, color: noLeidos ? "#1e293b" : "#64748b", fontWeight: noLeidos ? 600 : 400 }} noWrap>
+        {ultimo ?? "Sin mensajes"}
+      </Typography>
+    </Box>
+    <Box sx={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 0.5 }}>
+      <Typography sx={{ fontSize: 11, color: noLeidos ? AZUL : "#94a3b8", fontWeight: noLeidos ? 700 : 400 }}>
+        {momento(hora)}
+      </Typography>
+      <GlobitoNoLeidos n={noLeidos} />
+    </Box>
+  </Box>
+);
+
+// Lista a la izquierda y chat a la derecha; en celular, uno a la vez
+const ListaYChat: React.FC<{ lista: React.ReactNode; chat: React.ReactNode | null; vacio: string }> = ({ lista, chat, vacio }) => (
+  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0,1fr) minmax(0,2fr)" }, gap: 2 }}>
+    <Box sx={{ display: { xs: chat ? "none" : "block", md: "block" }, minWidth: 0 }}>{lista}</Box>
+    <Box sx={{ display: { xs: chat ? "block" : "none", md: "block" }, minWidth: 0 }}>
+      {chat ?? (
+        <Paper
+          variant="outlined"
+          sx={{ height: 560, display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8" }}
+        >
+          {vacio}
+        </Paper>
+      )}
+    </Box>
+  </Box>
+);
+
+// Lado empleado: sus chats (uno por canal) tipo WhatsApp
+const ChatsEmpleado: React.FC = () => {
+  const [canales, setCanales] = useState<CanalApi[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<string | null>(null);
+
+  const cargar = useCallback(async () => {
+    try {
+      const r = await axios.get<CanalApi[]>("/api/mensajes/canales", { headers: authH() });
+      setCanales(r.data);
+      setError(null);
+    } catch (e) {
+      setError(mensajeError(e, "No se pudieron cargar tus chats."));
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+  useCadaMinuto(cargar, true);
+
+  const abrir = (canal: string) => {
+    setAbierto(canal);
+    // Se quita el globito al instante; el backend lo marca leído al cargar el hilo
+    setCanales((prev) => prev.map((c) => (c.canal === canal ? { ...c, no_leidos: 0 } : c)));
+  };
+  const actual = canales.find((c) => c.canal === abierto) ?? null;
+
+  const lista = (
+    <Paper variant="outlined" sx={{ height: { xs: "auto", md: 560 }, overflowY: "auto", minWidth: 0 }}>
+      {cargando && <CircularProgress size={24} sx={{ display: "block", mx: "auto", my: 3 }} />}
+      {canales.map((c) => (
+        <FilaChat
+          key={c.canal}
+          titulo={c.etiqueta}
+          ultimo={(() => {
+            const t = textoUltimo(c.ultimo_texto, c.ultimo_archivo_tipo);
+            return t && c.ultimo_de_admin === false ? `Tú: ${t}` : t;
+          })()}
+          hora={c.ultimo_at}
+          noLeidos={c.no_leidos}
+          activa={c.canal === abierto}
+          inicial={c.etiqueta.charAt(0).toUpperCase()}
+          onAbrir={() => abrir(c.canal)}
+        />
+      ))}
+    </Paper>
+  );
+
+  return (
+    <Box>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <ListaYChat
+        lista={lista}
+        vacio="Elige un chat"
+        chat={
+          actual ? (
+            <Chat
+              key={actual.canal}
+              url={`/api/mensajes/mis-mensajes?canal=${encodeURIComponent(actual.canal)}`}
+              cuerpo={{ canal: actual.canal }}
+              adjunto={{ canal: actual.canal }}
+              soyAdmin={false}
+              titulo={actual.etiqueta}
+              puedeEscribir
+              vacio="Todavía no hay mensajes. Escribe aquí tu duda."
+              onCambio={cargar}
+              onVolver={() => setAbierto(null)}
+            />
+          ) : null
+        }
+      />
+    </Box>
+  );
+};
+
+// Bandeja de quien atiende: Eli / Evelyn (su canal, sin ?canal=) o admin en Cadenas / RH (con canal)
+const BandejaAtencion: React.FC<{ canal?: string }> = ({ canal }) => {
+  const [conversaciones, setConversaciones] = useState<ConversacionApi[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [soloNoLeidos, setSoloNoLeidos] = useState(false);
+
+  const cargar = useCallback(async () => {
+    try {
+      const r = await axios.get<ConversacionApi[]>("/api/mensajes/atencion/conversaciones", {
+        headers: authH(),
+        params: canal ? { canal } : {},
+      });
+      setConversaciones(r.data);
+      setError(null);
+    } catch (e) {
+      setError(mensajeError(e, "No se pudieron cargar las conversaciones."));
+    } finally {
+      setCargando(false);
+    }
+  }, [canal]);
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+  useCadaMinuto(cargar, true);
+
+  // Primero las que tienen sin leer, luego la más reciente (misma regla que el backend)
+  const ordenadas = [...conversaciones].sort(
+    (a, b) =>
+      Number(b.no_leidos > 0) - Number(a.no_leidos > 0) ||
+      (b.ultimo_at ? Date.parse(b.ultimo_at) : 0) - (a.ultimo_at ? Date.parse(a.ultimo_at) : 0) ||
+      a.clave.localeCompare(b.clave)
+  );
+  const conNoLeidos = ordenadas.filter((c) => c.no_leidos > 0).length;
+  const visibles = soloNoLeidos ? ordenadas.filter((c) => c.no_leidos > 0) : ordenadas;
+  const etiquetaCanal = conversaciones.find((c) => c.canal_etiqueta)?.canal_etiqueta ?? (canal ? CANALES[canal] : null);
+
+  const abrir = (clave: string) => {
+    setAbierta(clave);
+    setConversaciones((prev) => prev.map((c) => (c.clave === clave ? { ...c, no_leidos: 0 } : c)));
+  };
+  const actual = conversaciones.find((c) => c.clave === abierta) ?? null;
+  const consulta = canal ? `?canal=${encodeURIComponent(canal)}` : "";
+
+  const lista = (
+    <Paper variant="outlined" sx={{ height: { xs: "auto", md: 560 }, overflowY: "auto", minWidth: 0 }}>
+      <Box sx={{ p: 1.5, borderBottom: "1px solid #e2e8f0" }}>
+        {etiquetaCanal && (
+          <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#475569", mb: 1 }}>Atención – {etiquetaCanal}</Typography>
+        )}
+        <Box sx={{ display: "flex", gap: 1 }}>
+          {[
+            { valor: false, texto: "Todos" },
+            { valor: true, texto: `No leídos${conNoLeidos ? ` (${conNoLeidos})` : ""}` },
+          ].map((f) => (
+            <Button
+              key={f.texto}
+              size="small"
+              variant={soloNoLeidos === f.valor ? "contained" : "text"}
+              onClick={() => setSoloNoLeidos(f.valor)}
+              disableElevation
+              sx={{
+                fontSize: 12,
+                fontWeight: 700,
+                borderRadius: 999,
+                px: 1.5,
+                minWidth: 0,
+                ...(soloNoLeidos === f.valor ? { bgcolor: AZUL, "&:hover": { bgcolor: "#0d47a1" } } : { color: "#475569" }),
+              }}
+            >
+              {f.texto}
+            </Button>
+          ))}
+        </Box>
+      </Box>
+      {cargando && <CircularProgress size={24} sx={{ display: "block", mx: "auto", my: 3 }} />}
+      {!cargando && conversaciones.length === 0 && (
+        <Typography sx={{ p: 2, color: "#94a3b8" }}>Todavía no hay conversaciones.</Typography>
+      )}
+      {!cargando && conversaciones.length > 0 && visibles.length === 0 && (
+        <Typography sx={{ p: 2, color: "#94a3b8" }}>No hay conversaciones sin leer.</Typography>
+      )}
+      {visibles.map((c) => {
+        const t = textoUltimo(c.ultimo_texto, c.ultimo_archivo_tipo);
+        return (
+          <FilaChat
+            key={c.clave}
+            titulo={`${c.nombre || c.clave} · ${c.clave}`}
+            ultimo={t && c.ultimo_de_admin ? `Tú: ${t}` : t}
+            hora={c.ultimo_at}
+            noLeidos={c.no_leidos}
+            activa={c.clave === abierta}
+            onAbrir={() => abrir(c.clave)}
+          />
+        );
+      })}
+    </Paper>
+  );
+
+  return (
+    <Box>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <ListaYChat
+        lista={lista}
+        vacio="Elige una conversación"
+        chat={
+          actual ? (
+            <Chat
+              key={`${canal ?? ""}-${actual.clave}`}
+              url={`/api/mensajes/atencion/conversaciones/${encodeURIComponent(actual.clave)}${consulta}`}
+              adjunto={{ canal, clave: actual.clave }}
+              soyAdmin
+              titulo={`${actual.nombre || actual.clave} · ${actual.clave}`}
+              puedeEscribir={actual.tiene_acceso}
+              onCambio={cargar}
+              onVolver={() => setAbierta(null)}
+            />
+          ) : null
+        }
+      />
+    </Box>
+  );
+};
+
+// Admin: Operaciones (la vista de siempre) o la bandeja de Cadenas / RH (solo leer y responder)
+const MensajesAdminCanales: React.FC = () => {
+  const [canal, setCanal] = useState("operaciones");
+  return (
+    <Box>
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={canal}
+        onChange={(_, v) => v && setCanal(v)}
+        sx={{ mb: 2 }}
+        aria-label="Canal"
+      >
+        {OPCIONES_CANAL_ADMIN.map((o) => (
+          <ToggleButton
+            key={o.canal}
+            value={o.canal}
+            sx={{ textTransform: "none", fontWeight: 700, px: 2, "&.Mui-selected": { bgcolor: "#e3f2fd", color: AZUL } }}
+          >
+            {o.texto}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {canal === "operaciones" ? <MensajesAdmin /> : <BandejaAtencion key={canal} canal={canal} />}
+    </Box>
+  );
+};
+
+
 // ───────────────────────────── Página ─────────────────────────────
 const MensajesPage: React.FC = () => {
   const rol = obtenerRolDesdeToken();
@@ -1025,7 +1670,35 @@ const MensajesPage: React.FC = () => {
   // Si de verdad tiene MENSAJES lo contesta el backend (variable MENSAJES_PARA_TODOS)
   const { noLeidos, estado } = useNoLeidos(puedeVerMensajes(rol, usuario));
   const accesoMiPerfil = useAccesoMiPerfil(rol);
-  const [pestana, setPestana] = useState(0);
+  const [pestana, setPestana] = useState("avisos");
+  // Quien atiende un canal (Eli / Evelyn): el backend manda canal_atiende en /no-leidos
+  const canalAtiende = noLeidos?.canal_atiende;
+  const atiende = !esAdmin && typeof canalAtiende === "number";
+  // Si quien atiende no tiene MENSAJES como empleado, /canales da 403: solo ve su bandeja
+  const [ladoEmpleado, setLadoEmpleado] = useState<"cargando" | "si" | "no">("cargando");
+  const [canalPropio, setCanalPropio] = useState<{ canal: string; etiqueta: string } | null>(null);
+
+  useEffect(() => {
+    if (!atiende) return;
+    let vivo = true;
+    axios
+      .get<CanalApi[]>("/api/mensajes/canales", { headers: authH() })
+      .then(() => vivo && setLadoEmpleado("si"))
+      .catch((e) => vivo && setLadoEmpleado(axios.isAxiosError(e) && e.response?.status === 403 ? "no" : "si"));
+    // Su canal sale de la bandeja (sin ?canal= el backend responde con el suyo)
+    axios
+      .get<ConversacionApi[]>("/api/mensajes/atencion/conversaciones", { headers: authH() })
+      .then((r) => {
+        const fila = r.data.find((c) => c.canal);
+        if (vivo && fila?.canal) {
+          setCanalPropio({ canal: fila.canal, etiqueta: fila.canal_etiqueta || CANALES[fila.canal] || fila.canal });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [atiende]);
 
   if (estado === "cargando") {
     return <CircularProgress size={28} sx={{ display: "block", mx: "auto", my: 6 }} />;
@@ -1045,28 +1718,44 @@ const MensajesPage: React.FC = () => {
     </Box>
   );
 
+  const sinLadoEmpleado = atiende && ladoEmpleado === "no";
+  const pestanas = [
+    { clave: "avisos", label: etiqueta("Avisos", noLeidos?.avisos ?? 0) },
+    ...(sinLadoEmpleado ? [] : [{ clave: "mensajes", label: etiqueta("Mensajes", noLeidos?.mensajes ?? 0) }]),
+    ...(atiende
+      ? [{ clave: "atencion", label: etiqueta(`Atención${canalPropio ? ` – ${canalPropio.etiqueta}` : ""}`, canalAtiende ?? 0) }]
+      : []),
+  ];
+  const visible = pestanas.some((p) => p.clave === pestana) ? pestana : pestanas[0].clave;
+
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 6 }}>
+    <Container maxWidth="lg" sx={{ mt: { xs: 2, sm: 4 }, mb: 6, px: { xs: 1.5, sm: 3 } }}>
       <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b", mb: 2 }}>
         Mensajes
       </Typography>
       <Tabs
-        value={pestana}
+        value={visible}
         onChange={(_, v) => setPestana(v)}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
         TabIndicatorProps={{ sx: { bgcolor: AZUL } }}
         sx={{ mb: 3, borderBottom: "1px solid #e2e8f0" }}
       >
-        {[etiqueta("Avisos", noLeidos?.avisos ?? 0), etiqueta("Mensajes", noLeidos?.mensajes ?? 0)].map((l, i) => (
-          <Tab key={i} label={l} sx={{ textTransform: "none", fontWeight: 600, "&.Mui-selected": { color: AZUL } }} />
+        {pestanas.map((p) => (
+          <Tab key={p.clave} value={p.clave} label={p.label} sx={{ textTransform: "none", fontWeight: 600, "&.Mui-selected": { color: AZUL } }} />
         ))}
       </Tabs>
-      {pestana === 0 && <ListaAvisos esAdmin={esAdmin} conEnlace={puedeVerMisSolicitudes(rol, accesoMiPerfil)} />}
-      {pestana === 1 &&
-        (esAdmin ? (
-          <MensajesAdmin />
+      {visible === "avisos" &&
+        (sinLadoEmpleado ? (
+          <Alert severity="info">No disponible.</Alert>
+        ) : atiende && ladoEmpleado === "cargando" ? (
+          <CircularProgress size={24} sx={{ display: "block", mx: "auto", my: 4 }} />
         ) : (
-          <Chat url="/api/mensajes/mi-conversacion" soyAdmin={false} titulo="Administración" puedeEscribir />
+          <ListaAvisos esAdmin={esAdmin} conEnlace={puedeVerMisSolicitudes(rol, accesoMiPerfil)} />
         ))}
+      {visible === "mensajes" && (esAdmin ? <MensajesAdminCanales /> : <ChatsEmpleado />)}
+      {visible === "atencion" && <BandejaAtencion />}
     </Container>
   );
 };
