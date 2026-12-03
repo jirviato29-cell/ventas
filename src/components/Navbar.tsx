@@ -24,7 +24,11 @@ import PeopleIcon from "@mui/icons-material/People";
 import ListAltIcon from "@mui/icons-material/ListAlt";
 import SimCardIcon from "@mui/icons-material/SimCard";
 import MoveToInboxIcon from "@mui/icons-material/MoveToInbox";
-import SignalCellular4BarIcon from "@mui/icons-material/SignalCellular4Bar";
+import CellTowerIcon from "@mui/icons-material/CellTower";
+import SimCardDownloadIcon from "@mui/icons-material/SimCardDownload";
+import ChecklistIcon from "@mui/icons-material/Checklist";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
+import PriceCheckIcon from "@mui/icons-material/PriceCheck";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import BoltIcon from "@mui/icons-material/Bolt";
 import StorefrontIcon from "@mui/icons-material/Storefront";
@@ -195,26 +199,26 @@ const Navbar = () => {
   const menuChips = rolToken === "admin" && (
     <>
       <ListItemButton sx={drawerItemSx} onClick={() => setChipsOpen((o) => !o)}>
-        <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+        <ListItemIcon sx={drawerIconSx}><CellTowerIcon /></ListItemIcon>
         <ListItemText primary="CHIPS Y ACTIVACIONES" primaryTypographyProps={{ fontWeight: 700 }} />
         {chipsOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
       </ListItemButton>
       <Collapse in={chipsOpen} timeout="auto" unmountOnExit>
         <List disablePadding>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/ventas/chips")}>
-            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemIcon sx={drawerIconSx}><SimCardDownloadIcon /></ListItemIcon>
             <ListItemText primary="CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/inventario/control-chips")}>
-            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemIcon sx={drawerIconSx}><ChecklistIcon /></ListItemIcon>
             <ListItemText primary="CONTROL DE CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/telcel")}>
-            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemIcon sx={drawerIconSx}><UploadFileIcon /></ListItemIcon>
             <ListItemText primary="SUBIR COMISIONES CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/clineas")}>
-            <ListItemIcon sx={drawerIconSx}><SignalCellular4BarIcon /></ListItemIcon>
+            <ListItemIcon sx={drawerIconSx}><PriceCheckIcon /></ListItemIcon>
             <ListItemText primary="PAGO DE COMISIONES CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
         </List>
@@ -736,7 +740,7 @@ const Navbar = () => {
 
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/admin/panel-control")}>
                 <ListItemIcon sx={drawerIconSx}><AdminPanelSettingsIcon /></ListItemIcon>
-                <ListItemText primary="PANEL DE CONTROL" primaryTypographyProps={{ fontWeight: 700 }} />
+                <ListItemText primary="NÓMINA" primaryTypographyProps={{ fontWeight: 700 }} />
               </ListItemButton>
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/quien-tiene")}>
                 <ListItemIcon sx={drawerIconSx}><ManageSearchIcon /></ListItemIcon>
@@ -931,8 +935,8 @@ const Navbar = () => {
             </ListItemButton>
           )}
 
-          {/* ── ASISTENCIA (asistencia propia): ya no va en el menú de asesor ni encargado ── */}
-          {mostrarMiAsistencia && rolToken !== "asesor" && rolToken !== "encargado" && (
+          {/* ── ASISTENCIA (asistencia propia): ya no va en el menú de asesor, encargado ni admin ── */}
+          {mostrarMiAsistencia && rolToken !== "asesor" && rolToken !== "encargado" && rolToken !== "admin" && (
             <ListItemButton sx={drawerItemSx} onClick={() => navegar("/mi-asistencia")}>
               <ListItemIcon sx={drawerIconSx}><EmojiPeopleIcon /></ListItemIcon>
               <ListItemText primary="ASISTENCIA" primaryTypographyProps={{ fontWeight: 700 }} />
