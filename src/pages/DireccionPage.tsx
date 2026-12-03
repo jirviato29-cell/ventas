@@ -300,15 +300,16 @@ const DireccionPage: React.FC = () => {
               <tr key={v.id}>
                 <td style={{ ...tdN, maxWidth: 200 }}>{v.producto}</td>
                 <td style={tdStyle}>{capitalize(v.tipo_venta || '')}</td>
-                <td style={tdStyle}>{tarjeta ? 'Mixto' : capitalize(v.metodo_pago || '')}</td>
-                <td style={tdNR}>
-                  ${(getTotal(v) + (tarjeta ? getTotal(tarjeta) : 0)).toFixed(2)}
-                  {tarjeta && (
-                    <Typography component="div" sx={{ fontSize: 9.5, color: '#64748b', fontWeight: 400, whiteSpace: 'nowrap' }}>
-                      Efectivo {fmt$(getTotal(v))} + Tarjeta {fmt$(getTotal(tarjeta))}
-                    </Typography>
-                  )}
+                <td style={tdStyle}>
+                  {tarjeta ? (
+                    // Pago mixto: desglose dentro de la misma celda
+                    <Box sx={{ fontSize: 10, lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                      <div>Efectivo {fmt$(getTotal(v))}</div>
+                      <div>Tarjeta {fmt$(getTotal(tarjeta))}</div>
+                    </Box>
+                  ) : capitalize(v.metodo_pago || '')}
                 </td>
+                <td style={tdNR}>${(getTotal(v) + (tarjeta ? getTotal(tarjeta) : 0)).toFixed(2)}</td>
               </tr>
             ))}
           </tbody>
