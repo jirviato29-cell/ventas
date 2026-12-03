@@ -32,6 +32,7 @@ import PriceCheckIcon from "@mui/icons-material/PriceCheck";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import BoltIcon from "@mui/icons-material/Bolt";
 import StorefrontIcon from "@mui/icons-material/Storefront";
+import BusinessIcon from "@mui/icons-material/Business";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
@@ -92,6 +93,7 @@ const Navbar = () => {
   const [inventarioOpen, setInventarioOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [chipsOpen, setChipsOpen] = useState(false);
+  const [cadenasOpen, setCadenasOpen] = useState(false);
 
   useEffect(() => {
     const actualizarDatos = () => {
@@ -683,6 +685,29 @@ const Navbar = () => {
               {/* CHIPS Y ACTIVACIONES expandible */}
               {menuChips}
 
+              {/* CADENAS COMERCIALES expandible (solo admin) */}
+              <ListItemButton sx={drawerItemSx} onClick={() => setCadenasOpen((o) => !o)}>
+                <ListItemIcon sx={drawerIconSx}><BusinessIcon /></ListItemIcon>
+                <ListItemText primary="CADENAS COMERCIALES" primaryTypographyProps={{ fontWeight: 700 }} />
+                {cadenasOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              </ListItemButton>
+              <Collapse in={cadenasOpen} timeout="auto" unmountOnExit>
+                <List disablePadding>
+                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/tiendas/admin")}>
+                    <ListItemIcon sx={drawerIconSx}><InventoryIcon /></ListItemIcon>
+                    <ListItemText primary="TIENDAS (CADENAS)" primaryTypographyProps={{ fontWeight: 700 }} />
+                  </ListItemButton>
+                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/cadenas")}>
+                    <ListItemIcon sx={drawerIconSx}><StorefrontIcon /></ListItemIcon>
+                    <ListItemText primary="CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
+                  </ListItemButton>
+                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/ventas-cadenas")}>
+                    <ListItemIcon sx={drawerIconSx}><TrendingUpIcon /></ListItemIcon>
+                    <ListItemText primary="VENTAS CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
+                  </ListItemButton>
+                </List>
+              </Collapse>
+
               {/* ADMINISTRACIÓN expandible */}
               <ListItemButton sx={drawerItemSx} onClick={() => setAdminOpen((o) => !o)}>
                 <ListItemIcon sx={drawerIconSx}><AdminPanelSettingsIcon /></ListItemIcon>
@@ -695,10 +720,6 @@ const Navbar = () => {
                     <ListItemIcon sx={drawerIconSx}><PeopleIcon /></ListItemIcon>
                     <ListItemText primary="USUARIOS" primaryTypographyProps={{ fontWeight: 700 }} />
                   </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/comisiones")}>
-                    <ListItemIcon sx={drawerIconSx}><MonetizationOnIcon /></ListItemIcon>
-                    <ListItemText primary="COMISIONES" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
                   <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/metas")}>
                     <ListItemIcon sx={drawerIconSx}><EmojiEventsIcon /></ListItemIcon>
                     <ListItemText primary="METAS" primaryTypographyProps={{ fontWeight: 700 }} />
@@ -706,22 +727,6 @@ const Navbar = () => {
                   <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/metricas")}>
                     <ListItemIcon sx={drawerIconSx}><BarChartIcon /></ListItemIcon>
                     <ListItemText primary="MÉTRICAS" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/modulos")}>
-                    <ListItemIcon sx={drawerIconSx}><AdminPanelSettingsIcon /></ListItemIcon>
-                    <ListItemText primary="GESTIÓN DE MÓDULOS" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/tiendas/admin")}>
-                    <ListItemIcon sx={drawerIconSx}><InventoryIcon /></ListItemIcon>
-                    <ListItemText primary="TIENDAS (CADENAS)" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/cadenas")}>
-                    <ListItemIcon sx={drawerIconSx}><StorefrontIcon /></ListItemIcon>
-                    <ListItemText primary="CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/ventas-cadenas")}>
-                    <ListItemIcon sx={drawerIconSx}><TrendingUpIcon /></ListItemIcon>
-                    <ListItemText primary="VENTAS CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
                   </ListItemButton>
                   <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/admin/planes")}>
                     <ListItemIcon sx={drawerIconSx}><ListAltIcon /></ListItemIcon>
