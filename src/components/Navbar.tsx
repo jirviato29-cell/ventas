@@ -87,6 +87,7 @@ const Navbar = () => {
   const [ventasOpen, setVentasOpen] = useState(false);
   const [inventarioOpen, setInventarioOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [chipsOpen, setChipsOpen] = useState(false);
 
   useEffect(() => {
     const actualizarDatos = () => {
@@ -187,6 +188,38 @@ const Navbar = () => {
       </ListItemIcon>
       <ListItemText primary="MENSAJES" primaryTypographyProps={{ fontWeight: 700 }} />
     </ListItemButton>
+  );
+
+  // CHIPS Y ACTIVACIONES: solo admin (CONTROL DE CHIPS, TELCEL y C LÍNEAS ya eran solo de admin).
+  // Contador, encargado y asesor siguen viendo CHIPS suelto en su propio bloque.
+  const menuChips = rolToken === "admin" && (
+    <>
+      <ListItemButton sx={drawerItemSx} onClick={() => setChipsOpen((o) => !o)}>
+        <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+        <ListItemText primary="CHIPS Y ACTIVACIONES" primaryTypographyProps={{ fontWeight: 700 }} />
+        {chipsOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+      </ListItemButton>
+      <Collapse in={chipsOpen} timeout="auto" unmountOnExit>
+        <List disablePadding>
+          <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/ventas/chips")}>
+            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemText primary="CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
+          </ListItemButton>
+          <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/inventario/control-chips")}>
+            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemText primary="CONTROL DE CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
+          </ListItemButton>
+          <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/telcel")}>
+            <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
+            <ListItemText primary="TELCEL" primaryTypographyProps={{ fontWeight: 700 }} />
+          </ListItemButton>
+          <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/clineas")}>
+            <ListItemIcon sx={drawerIconSx}><SignalCellular4BarIcon /></ListItemIcon>
+            <ListItemText primary="C LÍNEAS" primaryTypographyProps={{ fontWeight: 700 }} />
+          </ListItemButton>
+        </List>
+      </Collapse>
+    </>
   );
 
   return (
@@ -577,10 +610,6 @@ const Navbar = () => {
               </ListItemButton>
               <Collapse in={ventasOpen} timeout="auto" unmountOnExit>
                 <List disablePadding>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/ventas/chips")}>
-                    <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
-                    <ListItemText primary="CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
                   <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/lista-precios")}>
                     <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
                     <ListItemText primary="LISTA DE PRECIOS" primaryTypographyProps={{ fontWeight: 700 }} />
@@ -616,10 +645,6 @@ const Navbar = () => {
                     <ListItemIcon sx={drawerIconSx}><MoveToInboxIcon /></ListItemIcon>
                     <ListItemText primary="ENTRADA DE MERCANCÍA" primaryTypographyProps={{ fontWeight: 700 }} />
                   </ListItemButton>
-                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/inventario/control-chips")}>
-                    <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
-                    <ListItemText primary="CONTROL DE CHIPS" primaryTypographyProps={{ fontWeight: 700 }} />
-                  </ListItemButton>
                   <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/equipos_telcel")}>
                     <ListItemIcon sx={drawerIconSx}><InventoryIcon /></ListItemIcon>
                     <ListItemText primary="EQUIPOS TELCEL" primaryTypographyProps={{ fontWeight: 700 }} />
@@ -650,6 +675,9 @@ const Navbar = () => {
                   )}
                 </List>
               </Collapse>
+
+              {/* CHIPS Y ACTIVACIONES expandible */}
+              {menuChips}
 
               {/* ADMINISTRACIÓN expandible */}
               <ListItemButton sx={drawerItemSx} onClick={() => setAdminOpen((o) => !o)}>
@@ -709,15 +737,6 @@ const Navbar = () => {
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/admin/panel-control")}>
                 <ListItemIcon sx={drawerIconSx}><AdminPanelSettingsIcon /></ListItemIcon>
                 <ListItemText primary="PANEL DE CONTROL" primaryTypographyProps={{ fontWeight: 700 }} />
-              </ListItemButton>
-              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/telcel")}>
-                <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
-                <ListItemText primary="TELCEL" primaryTypographyProps={{ fontWeight: 700 }} />
-              </ListItemButton>
-
-              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/clineas")}>
-                <ListItemIcon sx={drawerIconSx}><SignalCellular4BarIcon /></ListItemIcon>
-                <ListItemText primary="C LÍNEAS" primaryTypographyProps={{ fontWeight: 700 }} />
               </ListItemButton>
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/quien-tiene")}>
                 <ListItemIcon sx={drawerIconSx}><ManageSearchIcon /></ListItemIcon>
