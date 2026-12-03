@@ -21,6 +21,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import { imprimirTicket } from '../utils/imprimirTicket';
 import { calcComision } from '../utils/calcComision';
+import { agruparPagoMixto } from '../utils/pagoMixto';
 
 const API = '/api';
 
@@ -61,36 +62,7 @@ const fmt = (n: number) =>
 
 const hoyLocal = () => new Date().toLocaleDateString('en-CA');
 
-// Pago mixto: el backend guarda el producto en 2 renglones del mismo folio
-// (efectivo con IMEI/comision + tarjeta sin nada). En pantalla se juntan en una
-// sola linea; los renglones reales (ids) no cambian para imprimir/cancelar/devolver.
-interface LineaRecibo {
-  item: VentaRecibo;          // renglon principal (efectivo en pago mixto)
-  tarjeta?: VentaRecibo;      // parte en tarjeta del pago mixto
-}
-
 const montoRenglon = (i: VentaRecibo) => i.total ?? i.precio_unitario * i.cantidad;
-
-const esMetodo = (i: VentaRecibo, m: string) => (i.metodo_pago ?? '').trim().toLowerCase() === m;
-
-const agruparPagoMixto = (items: VentaRecibo[]): LineaRecibo[] => {
-  const usados = new Set<number>();
-  const pareja = new Map<number, VentaRecibo>(); // id efectivo -> renglon tarjeta
-  const tarjetas = items.filter((t) => t.es_pago_dividido === true || esMetodo(t, 'tarjeta'));
-  for (const t of tarjetas) {
-    const ef = items.find(
-      (e) => e.id !== t.id && !usados.has(e.id) && esMetodo(e, 'efectivo') && e.producto === t.producto
-    );
-    if (ef) {
-      usados.add(ef.id);
-      usados.add(t.id);
-      pareja.set(ef.id, t);
-    }
-  }
-  return items
-    .filter((i) => !(usados.has(i.id) && !pareja.has(i.id)))
-    .map((i) => ({ item: i, tarjeta: pareja.get(i.id) }));
-};
 
 const getIniciales = (username: string): string => {
   const partes = username.split('-');

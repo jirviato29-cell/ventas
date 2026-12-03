@@ -31,6 +31,7 @@ import FactCheckIcon from '@mui/icons-material/FactCheck';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import SearchIcon from '@mui/icons-material/Search';
 import axios from 'axios';
+import { agruparPagoMixto } from '../utils/pagoMixto';
 
 const HOY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 const MODULOS_OCULTOS = ['V2', 'Cadenas C.', 'MI2', 'BO', 'prueba'];
@@ -61,20 +62,6 @@ const tdNR: React.CSSProperties = { ...tdN, textAlign: 'right', fontVariantNumer
 const getTotal = (v: any) => v.total ?? (v.precio_unitario || 0) * (v.cantidad || 1);
 const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '—');
 
-// Un telefono con pago dividido genera 2 filas Venta con el mismo folio (efectivo + tarjeta).
-// Agrupamos por folio+producto para contarlo y mostrarlo una sola vez, con el total sumado.
-// El folio puede venir null (modulo Cadenas): en ese caso cae a 'id-<id>', unico por fila.
-// Solo para contar y mostrar: los calculos de dinero siguen sobre las filas crudas.
-const agruparTelefonos = (rows: any[]) => {
-  const grupos = new Map<string, any>();
-  for (const v of rows) {
-    const clave = `${v.folio ?? `id-${v.id}`}|${v.producto ?? ''}`;
-    const g = grupos.get(clave);
-    if (!g) grupos.set(clave, { ...v, total_agrupado: getTotal(v), es_dividido: false });
-    else { g.total_agrupado += getTotal(v); g.es_dividido = true; }
-  }
-  return Array.from(grupos.values());
-};
 const fmt$ = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtFecha = (iso: string) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
 
@@ -254,8 +241,10 @@ const DireccionPage: React.FC = () => {
   const ventas: any[]  = corte?.ventas ?? [];
   const ventasAcc      = ventas.filter((v) => v.tipo_producto === 'accesorios');
   const ventasTel      = ventas.filter((v) => v.tipo_producto === 'telefono');
-  // solo para el contador y la tabla; el dinero se sigue calculando sobre ventasTel
-  const ventasTelUnicos = agruparTelefonos(ventasTel);
+  // Pago mixto (utils/pagoMixto): solo para la tabla y los contadores; el dinero
+  // (subtotales y TOTALES FINALES) se sigue calculando sobre los renglones reales.
+  const lineasTel = agruparPagoMixto(ventasTel);
+  const lineasAcc = agruparPagoMixto(ventasAcc);
   const ef_acc = ventasAcc.filter((v) => v.metodo_pago?.toLowerCase() === 'efectivo').reduce((s: number, v: any) => s + getTotal(v), 0);
   const ta_acc = ventasAcc.filter((v) => v.metodo_pago?.toLowerCase() === 'tarjeta').reduce((s: number, v: any)  => s + getTotal(v), 0);
   const ef_tel = ventasTel.filter((v) => v.metodo_pago?.toLowerCase() === 'efectivo').reduce((s: number, v: any) => s + getTotal(v), 0);
@@ -299,20 +288,27 @@ const DireccionPage: React.FC = () => {
   </>);
 
   const cardTelefonos = card(<>
-    {secH(`Teléfonos del día (${ventasTelUnicos.length})`, SECTION_TELS)}
-    {ventasTelUnicos.length === 0 ? (
+    {secH(`Teléfonos del día (${lineasTel.length})`, SECTION_TELS)}
+    {lineasTel.length === 0 ? (
       <Box px="12px" py="6px"><Typography fontSize={11} color="text.secondary">Sin teléfonos para esta fecha</Typography></Box>
     ) : (
       <>
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr><th style={thStyle}>Modelo</th><th style={thStyle}>Tipo</th><th style={thStyle}>Método</th><th style={{ ...thStyle, textAlign: 'right' }}>Precio</th></tr></thead>
           <tbody>
-            {ventasTelUnicos.map((v) => (
+            {lineasTel.map(({ item: v, tarjeta }) => (
               <tr key={v.id}>
                 <td style={{ ...tdN, maxWidth: 200 }}>{v.producto}</td>
                 <td style={tdStyle}>{capitalize(v.tipo_venta || '')}</td>
-                <td style={tdStyle}>{v.es_dividido ? 'Dividido' : capitalize(v.metodo_pago || '')}</td>
-                <td style={tdNR}>${v.total_agrupado.toFixed(2)}</td>
+                <td style={tdStyle}>{tarjeta ? 'Mixto' : capitalize(v.metodo_pago || '')}</td>
+                <td style={tdNR}>
+                  ${(getTotal(v) + (tarjeta ? getTotal(tarjeta) : 0)).toFixed(2)}
+                  {tarjeta && (
+                    <Typography component="div" sx={{ fontSize: 9.5, color: '#64748b', fontWeight: 400, whiteSpace: 'nowrap' }}>
+                      Efectivo {fmt$(getTotal(v))} + Tarjeta {fmt$(getTotal(tarjeta))}
+                    </Typography>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -323,7 +319,7 @@ const DireccionPage: React.FC = () => {
   </>);
 
   const cardAccesorios = card(<>
-    {secH(`Accesorios del día (${ventasAcc.length})`, SECTION_ACC)}
+    {secH(`Accesorios del día (${lineasAcc.length})`, SECTION_ACC)}
     {ventasAcc.length === 0 ? (
       <Box px="12px" py="6px"><Typography fontSize={11} color="text.secondary">Sin accesorios para esta fecha</Typography></Box>
     ) : (
@@ -337,11 +333,13 @@ const DireccionPage: React.FC = () => {
           </tr></thead>
           <tbody>
             {Object.values(
-              ventasAcc.reduce((acc: Record<string, { producto: string; precio: number; cantidad: number; total: number }>, v: any) => {
-                const key = `${v.producto}||${getTotal(v)}`;
-                if (!acc[key]) acc[key] = { producto: v.producto, precio: getTotal(v), cantidad: 0, total: 0 };
+              // Pago mixto: la parte en tarjeta suma dinero a su linea pero no piezas.
+              lineasAcc.reduce((acc: Record<string, { producto: string; precio: number; cantidad: number; total: number }>, { item: v, tarjeta }) => {
+                const monto = getTotal(v) + (tarjeta ? getTotal(tarjeta) : 0);
+                const key = `${v.producto}||${monto}`;
+                if (!acc[key]) acc[key] = { producto: v.producto, precio: monto, cantidad: 0, total: 0 };
                 acc[key].cantidad += v.cantidad || 1;
-                acc[key].total += getTotal(v);
+                acc[key].total += monto;
                 return acc;
               }, {})
             ).map((g) => (
