@@ -211,11 +211,11 @@ const Navbar = () => {
           </ListItemButton>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/telcel")}>
             <ListItemIcon sx={drawerIconSx}><SimCardIcon /></ListItemIcon>
-            <ListItemText primary="TELCEL" primaryTypographyProps={{ fontWeight: 700 }} />
+            <ListItemText primary="SUBIR COMISIONES CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
           <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/clineas")}>
             <ListItemIcon sx={drawerIconSx}><SignalCellular4BarIcon /></ListItemIcon>
-            <ListItemText primary="C LÍNEAS" primaryTypographyProps={{ fontWeight: 700 }} />
+            <ListItemText primary="PAGO DE COMISIONES CADENAS" primaryTypographyProps={{ fontWeight: 700 }} />
           </ListItemButton>
         </List>
       </Collapse>
