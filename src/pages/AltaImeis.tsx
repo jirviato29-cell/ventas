@@ -7,6 +7,8 @@ import {
 } from "@mui/material";
 import EditIcon from '@mui/icons-material/Edit';
 import axios from "axios";
+import { ESTILO_ESTADO, obtenerEstado } from "../utils/estadosActivacion";
+import MenuEstadoActivacion from "../components/MenuEstadoActivacion";
 
 const BASE = "/api";
 
@@ -22,6 +24,8 @@ const AltaImeis = () => {
   const [editandoIdx, setEditandoIdx] = useState<number | null>(null);
   const [imeiEdit, setImeiEdit] = useState("");
   const [guardandoEdit, setGuardandoEdit] = useState(false);
+  // Menú de la columna Activación: botón que lo abrió, la fila y su índice en `filas`.
+  const [menuActivacion, setMenuActivacion] = useState<{ anchor: HTMLElement; fila: any; idx: number } | null>(null);
 
   const token = localStorage.getItem("token");
   const config = { headers: { Authorization: `Bearer ${token}` } };
@@ -130,12 +134,13 @@ const AltaImeis = () => {
     }
   };
 
-  const cambiarActivacion = async (fila: any, idx: number) => {
+  const cambiarActivacion = async (fila: any, idx: number, nuevo: string) => {
+    setMenuActivacion(null);
     if (!fila.equipo_id) return;
+    if (nuevo === obtenerEstado(fila)) return;
     try {
-      const nuevo = !fila.activado;
-      await axios.post(`${BASE}/equipos_telcel/activar/${fila.equipo_id}`, { activado: nuevo }, config);
-      setFilas(prev => prev.map((f, i) => i === idx ? { ...f, activado: nuevo } : f));
+      await axios.post(`${BASE}/equipos_telcel/activar/${fila.equipo_id}`, { estado_activacion: nuevo }, config);
+      setFilas(prev => prev.map((f, i) => i === idx ? { ...f, estado_activacion: nuevo, activado: nuevo === 'activado' } : f));
     } catch (err: any) {
       alert(err.response?.data?.detail || "Error al cambiar activación");
     }
@@ -287,16 +292,24 @@ const AltaImeis = () => {
                     )}
                   </TableCell>
                   <TableCell sx={cellSx}>
-                    {fila.tiene_imei ? (
-                      <Button
-                        variant="contained"
-                        size="small"
-                        onClick={() => cambiarActivacion(fila, idx)}
-                        sx={{ backgroundColor: fila.activado ? '#2e7d32' : '#9e9e9e', '&:hover': { backgroundColor: fila.activado ? '#1b5e20' : '#757575' } }}
-                      >
-                        {fila.activado ? 'Activado' : 'No activado'}
-                      </Button>
-                    ) : (
+                    {fila.tiene_imei ? (() => {
+                      const st = ESTILO_ESTADO[obtenerEstado(fila)];
+                      return (
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={(e) => setMenuActivacion({ anchor: e.currentTarget, fila, idx })}
+                          sx={{
+                            backgroundColor: st.bg,
+                            color: st.color,
+                            minWidth: 110,
+                            '&:hover': { backgroundColor: st.hover },
+                          }}
+                        >
+                          {st.label}
+                        </Button>
+                      );
+                    })() : (
                       <span style={{ color: '#999' }}>—</span>
                     )}
                   </TableCell>
@@ -307,6 +320,14 @@ const AltaImeis = () => {
           </Table>
         </Box>
       ) : null}
+
+      {/* Menú de Activación: mismo que Equipos Telcel; el POST se hace al elegir */}
+      <MenuEstadoActivacion
+        anchorEl={menuActivacion?.anchor ?? null}
+        estadoActual={menuActivacion ? obtenerEstado(menuActivacion.fila) : null}
+        onClose={() => setMenuActivacion(null)}
+        onElegir={(est) => menuActivacion && cambiarActivacion(menuActivacion.fila, menuActivacion.idx, est)}
+      />
     </Container>
   );
 };
