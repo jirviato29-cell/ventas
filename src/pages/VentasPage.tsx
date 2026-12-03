@@ -51,7 +51,7 @@ const thStyle: React.CSSProperties = {
 };
 const tdStyle: React.CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #e2e8f0' };
 
-const ESTADOS_ACT = ['no_activado', 'activado', 'libre', 'bloqueado'] as const;
+const ESTADOS_ACT = ['no_activado', 'activado', 'libre', 'bloqueado', 'preactivado', 'no_se_encuentra'] as const;
 
 const estadoEquipo = (eq: any): string => {
   const e = eq?.estado_activacion;
@@ -63,10 +63,17 @@ const estiloEstado = (e: string) => {
   if (e === 'activado')  return { label: 'ACTIVADO',    bg: '#2e7d32' };
   if (e === 'libre')     return { label: 'LIBRE',       bg: '#ed6c02' };
   if (e === 'bloqueado') return { label: 'BLOQUEADO',   bg: '#d32f2f' };
+  if (e === 'preactivado')     return { label: 'PREACTIVADO',     bg: '#7b1fa2' };
+  if (e === 'no_se_encuentra') return { label: 'NO SE ENCUENTRA', bg: '#e91e63' };
   return { label: 'NO ACTIVADO', bg: '#9e9e9e' };
 };
 
-const reglaClasificacion = (estado: string) => {
+const reglaClasificacion = (estadoReal: string) => {
+  // Preactivado se vende igual que activado; "no se encuentra", igual que no activado.
+  const estado =
+    estadoReal === 'preactivado' ? 'activado' :
+    estadoReal === 'no_se_encuentra' ? 'no_activado' :
+    estadoReal;
   if (estado === 'no_activado') return {
     permitidas: ['linea_nueva', 'boletin_63'],
     leyenda: 'Este equipo tienes que activarlo en el portal de Telcel o hacer un Boletín 63',

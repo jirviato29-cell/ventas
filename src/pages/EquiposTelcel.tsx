@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import {
   Box, Container, Typography, TextField, Button, Select, MenuItem,
   Table, TableHead, TableBody, TableRow, TableCell, TableContainer, Paper,
-  Autocomplete, Checkbox,
+  Autocomplete, Checkbox, Menu,
 } from "@mui/material";
 import axios from "axios";
 import * as XLSX from "xlsx";
@@ -19,13 +19,15 @@ const infoClasificacionVenta = (clasificacion: string | null | undefined): { lab
   return null;
 };
 
-const ESTADOS_ACTIVACION = ['no_activado', 'activado', 'libre', 'bloqueado'] as const;
+const ESTADOS_ACTIVACION = ['no_activado', 'activado', 'libre', 'bloqueado', 'preactivado', 'no_se_encuentra'] as const;
 
 const ESTILO_ESTADO: Record<string, { label: string; bg: string; hover: string; color: string }> = {
   no_activado: { label: 'No activado', bg: '#9e9e9e', hover: '#757575', color: '#fff' },
   activado:    { label: 'Activado',    bg: '#2e7d32', hover: '#1b5e20', color: '#fff' },
   libre:       { label: 'Libre',       bg: '#f9a825', hover: '#f57f17', color: '#000' },
   bloqueado:   { label: 'Bloqueado',   bg: '#c62828', hover: '#8e0000', color: '#fff' },
+  preactivado:     { label: 'Preactivado',     bg: '#7b1fa2', hover: '#4a0072', color: '#fff' },
+  no_se_encuentra: { label: 'No se encuentra', bg: '#e91e63', hover: '#ad1457', color: '#fff' },
 };
 
 // Fallback: si el backend aun no manda estado_activacion, se deriva del booleano
@@ -33,11 +35,6 @@ const obtenerEstado = (eq: any): string => {
   const e = eq?.estado_activacion;
   if (typeof e === 'string' && ESTADOS_ACTIVACION.includes(e as any)) return e;
   return eq?.activado ? 'activado' : 'no_activado';
-};
-
-const siguienteEstado = (actual: string): string => {
-  const i = ESTADOS_ACTIVACION.indexOf(actual as any);
-  return ESTADOS_ACTIVACION[(i + 1) % ESTADOS_ACTIVACION.length];
 };
 
 const EquiposTelcel = () => {
@@ -48,12 +45,14 @@ const EquiposTelcel = () => {
   const [fProducto, setFProducto] = useState("");
   const [fInicio, setFInicio] = useState("");
   const [fFin, setFFin] = useState("");
-  const [fActivacion, setFActivacion] = useState<string>(""); // "", "activado", "no_activado", "libre", "bloqueado"
+  const [fActivacion, setFActivacion] = useState<string>(""); // "" o uno de ESTADOS_ACTIVACION
   const [fTipo, setFTipo] = useState<string>(""); // "", "TELCEL", "LIBRE"
   const [fModulo, setFModulo] = useState<string>("");
   const [modulos, setModulos] = useState<any[]>([]);
   const [cargando, setCargando] = useState(false);
   const [prioridadInicial, setPrioridadInicial] = useState<Record<number, number>>({});
+  // Menú de la columna Activación: botón que lo abrió y el equipo de esa fila.
+  const [menuActivacion, setMenuActivacion] = useState<{ anchor: HTMLElement; eq: any } | null>(null);
 
   const tipoEquipo = (producto: string): "TELCEL" | "LIBRE" =>
     (producto || "").toUpperCase().startsWith("TELEFONO LIBRE") ? "LIBRE" : "TELCEL";
@@ -164,9 +163,9 @@ const EquiposTelcel = () => {
     }
   };
 
-  const cambiarActivacion = async (eq: any) => {
-    const actual = obtenerEstado(eq);
-    const nuevo = siguienteEstado(actual);
+  const cambiarActivacion = async (eq: any, nuevo: string) => {
+    setMenuActivacion(null);
+    if (nuevo === obtenerEstado(eq)) return;
     try {
       await axios.post(
         `${BASE}/equipos_telcel/activar/${eq.id}`,
@@ -498,6 +497,8 @@ const EquiposTelcel = () => {
             <MenuItem value="no_activado">No activados</MenuItem>
             <MenuItem value="libre">Libres</MenuItem>
             <MenuItem value="bloqueado">Bloqueados</MenuItem>
+            <MenuItem value="preactivado">Preactivados</MenuItem>
+            <MenuItem value="no_se_encuentra">No se encuentran</MenuItem>
           </Select>
 
           <Select
@@ -625,7 +626,7 @@ const EquiposTelcel = () => {
                             <Button
                               variant="contained"
                               size="small"
-                              onClick={() => cambiarActivacion(eq)}
+                              onClick={(e) => setMenuActivacion({ anchor: e.currentTarget, eq })}
                               sx={{
                                 backgroundColor: st.bg,
                                 color: st.color,
@@ -735,6 +736,43 @@ const EquiposTelcel = () => {
             </TableBody>
           </Table>
         </TableContainer>
+
+        {/* Menú de Activación: elige el estado directo; el POST se hace al elegir */}
+        <Menu
+          anchorEl={menuActivacion?.anchor ?? null}
+          open={Boolean(menuActivacion)}
+          onClose={() => setMenuActivacion(null)}
+        >
+          {ESTADOS_ACTIVACION.map((est) => {
+            const st = ESTILO_ESTADO[est];
+            const actual = menuActivacion ? obtenerEstado(menuActivacion.eq) === est : false;
+            return (
+              <MenuItem
+                key={est}
+                selected={actual}
+                onClick={() => menuActivacion && cambiarActivacion(menuActivacion.eq, est)}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    bgcolor: st.bg,
+                    color: st.color,
+                    borderRadius: 1,
+                    px: 1.5,
+                    py: 0.5,
+                    minWidth: 130,
+                    textAlign: "center",
+                    fontWeight: 700,
+                    fontSize: 13,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {st.label}
+                </Box>
+              </MenuItem>
+            );
+          })}
+        </Menu>
       </Box>
     </Container>
   );
