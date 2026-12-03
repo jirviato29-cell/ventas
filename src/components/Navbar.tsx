@@ -14,6 +14,7 @@ import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import EmojiPeopleIcon from "@mui/icons-material/EmojiPeople";
 import PhotoCameraBackIcon from "@mui/icons-material/PhotoCameraBack";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
+import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import LogoutIcon from "@mui/icons-material/Logout";
 import PaymentsIcon from "@mui/icons-material/Payments";
 import ContentCutIcon from "@mui/icons-material/ContentCut";
@@ -94,6 +95,7 @@ const Navbar = () => {
   const [adminOpen, setAdminOpen] = useState(false);
   const [chipsOpen, setChipsOpen] = useState(false);
   const [cadenasOpen, setCadenasOpen] = useState(false);
+  const [asistenciaOpen, setAsistenciaOpen] = useState(false);
 
   useEffect(() => {
     const actualizarDatos = () => {
@@ -924,8 +926,31 @@ const Navbar = () => {
             </>
           )}
 
-          {/* ── CHECK-IN / CHECK-OUT: asesor/encargado/admin/direccion ────────── */}
-          {mostrarAsistencia && (
+          {/* ── CONTROL DE ASISTENCIA: solo admin, agrupa CHECK-IN / CHECK-OUT y CONTROL BES ── */}
+          {rolToken === "admin" && (
+            <>
+              <ListItemButton sx={drawerItemSx} onClick={() => setAsistenciaOpen((o) => !o)}>
+                <ListItemIcon sx={drawerIconSx}><EventAvailableIcon /></ListItemIcon>
+                <ListItemText primary="CONTROL DE ASISTENCIA" primaryTypographyProps={{ fontWeight: 700 }} />
+                {asistenciaOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              </ListItemButton>
+              <Collapse in={asistenciaOpen} timeout="auto" unmountOnExit>
+                <List disablePadding>
+                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/asistencia")}>
+                    <ListItemIcon sx={drawerIconSx}><AccessTimeIcon /></ListItemIcon>
+                    <ListItemText primary="CHECK-IN / CHECK-OUT" primaryTypographyProps={{ fontWeight: 700 }} />
+                  </ListItemButton>
+                  <ListItemButton sx={{ ...drawerItemSx, pl: 6 }} onClick={() => navegar("/control-bes")}>
+                    <ListItemIcon sx={drawerIconSx}><FactCheckIcon /></ListItemIcon>
+                    <ListItemText primary="CONTROL BES" primaryTypographyProps={{ fontWeight: 700 }} />
+                  </ListItemButton>
+                </List>
+              </Collapse>
+            </>
+          )}
+
+          {/* ── CHECK-IN / CHECK-OUT: asesor/encargado/direccion (admin lo tiene en CONTROL DE ASISTENCIA) ── */}
+          {mostrarAsistencia && rolToken !== "admin" && (
             <ListItemButton sx={drawerItemSx} onClick={() => navegar("/asistencia")}>
               <ListItemIcon sx={drawerIconSx}><AccessTimeIcon /></ListItemIcon>
               <ListItemText primary="CHECK-IN / CHECK-OUT" primaryTypographyProps={{ fontWeight: 700 }} />
@@ -965,8 +990,8 @@ const Navbar = () => {
             </ListItemButton>
           )}
 
-          {/* ── CONTROL BES: solo admin y direccion ───────────────────────────── */}
-          {(rolToken === "admin" || rolToken === "direccion") && (
+          {/* ── CONTROL BES: direccion (admin lo tiene en CONTROL DE ASISTENCIA) ─ */}
+          {rolToken === "direccion" && (
             <ListItemButton sx={drawerItemSx} onClick={() => navegar("/control-bes")}>
               <ListItemIcon sx={drawerIconSx}><FactCheckIcon /></ListItemIcon>
               <ListItemText primary="CONTROL BES" primaryTypographyProps={{ fontWeight: 700 }} />
