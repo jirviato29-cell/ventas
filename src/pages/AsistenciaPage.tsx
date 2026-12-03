@@ -1594,6 +1594,9 @@ const TabAnomalias: React.FC = () => {
 // TAB CONFIGURAR MÓDULOS (admin)
 // ═════════════════════════════════════════════════════════════════════════════
 
+// Módulos que ya no se usan: solo se ocultan de esta lista (no se tocan en BD ni en el backend).
+const MODULOS_OCULTOS_GEO = ["CADENAS C.", "V2", "MI2", "PRUEBA"];
+
 const TabModulos: React.FC = () => {
   const [modulos, setModulos] = useState<ModuloConUbicacion[]>([]);
   const [edicion, setEdicion] = useState<Record<number, Partial<ModuloConUbicacion>>>({});
@@ -1662,7 +1665,9 @@ const TabModulos: React.FC = () => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {modulos.map((m) => (
+            {modulos
+              .filter((m) => !MODULOS_OCULTOS_GEO.includes((m.nombre ?? "").trim().toUpperCase()))
+              .map((m) => (
               <TableRow key={m.id}>
                 <TableCell sx={{ fontWeight: 600 }}>{m.nombre}</TableCell>
                 <TableCell>
@@ -3385,16 +3390,17 @@ const VistaAdmin: React.FC = () => {
         sx={{ mb: 3, borderBottom: "1px solid #e2e8f0" }}
         TabIndicatorProps={{ sx: { bgcolor: "#FF6600" } }}
       >
-        <Tab label="Registros" />
-        <Tab label="Configurar Módulos" />
-        <Tab label="Configurar Promotores" />
-        <Tab label="Configurar Tiendas" />
-        <Tab label="Alertas" />
-        <Tab label="Acumulado semanal" />
-        <Tab label="Semáforo" />
-        <Tab label="Semáforo encargados" />
-        <Tab label="Comidas" />
-        <Tab label="Quién faltó" />
+        {/* value explícito: los índices no cambian aunque "Alertas" (4) esté oculta */}
+        <Tab value={0} label="Registros" />
+        <Tab value={1} label="Configurar Módulos" />
+        <Tab value={2} label="Configurar Promotores" />
+        <Tab value={3} label="Configurar Tiendas" />
+        {/* <Tab value={4} label="Alertas" />  oculta; TabAlertas se conserva */}
+        <Tab value={5} label="Acumulado semanal" />
+        <Tab value={6} label="Semáforo" />
+        <Tab value={7} label="Semáforo encargados" />
+        <Tab value={8} label="Comidas" />
+        <Tab value={9} label="Quién faltó" />
       </Tabs>
 
       {tab === 0 && <TabRegistros />}
