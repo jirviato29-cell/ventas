@@ -42,6 +42,7 @@ interface VentaRecibo {
   empleado?: { username: string } | null;
   devuelta?: boolean;
   monto_devuelto?: number;
+  es_pago_dividido?: boolean;
 }
 
 interface Recibo {
@@ -59,6 +60,37 @@ const fmt = (n: number) =>
   n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
 const hoyLocal = () => new Date().toLocaleDateString('en-CA');
+
+// Pago mixto: el backend guarda el producto en 2 renglones del mismo folio
+// (efectivo con IMEI/comision + tarjeta sin nada). En pantalla se juntan en una
+// sola linea; los renglones reales (ids) no cambian para imprimir/cancelar/devolver.
+interface LineaRecibo {
+  item: VentaRecibo;          // renglon principal (efectivo en pago mixto)
+  tarjeta?: VentaRecibo;      // parte en tarjeta del pago mixto
+}
+
+const montoRenglon = (i: VentaRecibo) => i.total ?? i.precio_unitario * i.cantidad;
+
+const esMetodo = (i: VentaRecibo, m: string) => (i.metodo_pago ?? '').trim().toLowerCase() === m;
+
+const agruparPagoMixto = (items: VentaRecibo[]): LineaRecibo[] => {
+  const usados = new Set<number>();
+  const pareja = new Map<number, VentaRecibo>(); // id efectivo -> renglon tarjeta
+  const tarjetas = items.filter((t) => t.es_pago_dividido === true || esMetodo(t, 'tarjeta'));
+  for (const t of tarjetas) {
+    const ef = items.find(
+      (e) => e.id !== t.id && !usados.has(e.id) && esMetodo(e, 'efectivo') && e.producto === t.producto
+    );
+    if (ef) {
+      usados.add(ef.id);
+      usados.add(t.id);
+      pareja.set(ef.id, t);
+    }
+  }
+  return items
+    .filter((i) => !(usados.has(i.id) && !pareja.has(i.id)))
+    .map((i) => ({ item: i, tarjeta: pareja.get(i.id) }));
+};
 
 const getIniciales = (username: string): string => {
   const partes = username.split('-');
@@ -365,7 +397,9 @@ export default function RecibosPanel({ esAdmin, modulos }: RecibosPanelProps) {
                 const primer    = recibo.items[0];
                 const username  = primer.empleado?.username ?? '';
                 const iniciales = username ? getIniciales(username) : '??';
-                const cantTotal = recibo.items.reduce((s, i) => s + i.cantidad, 0);
+                const lineas    = agruparPagoMixto(recibo.items);
+                // La parte en tarjeta de un pago mixto no es otra pieza.
+                const cantTotal = lineas.reduce((s, l) => s + l.item.cantidad, 0);
 
                 const tdBase: React.CSSProperties = {
                   padding: '9px 14px',
@@ -413,10 +447,13 @@ export default function RecibosPanel({ esAdmin, modulos }: RecibosPanelProps) {
                     {/* Producto: nombre | precio | comisión */}
                     <td style={tdBase}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 480 }}>
-                        {recibo.items.map((item) => {
+                        {lineas.map(({ item, tarjeta }) => {
+                          // Comision del renglon en efectivo; precio = efectivo + tarjeta.
                           const comision = calcComision(item, catalogoComisiones);
+                          const precio = item.precio_unitario + (tarjeta?.precio_unitario ?? 0);
                           return (
-                            <div key={item.id} style={{
+                            <div key={item.id}>
+                            <div style={{
                               display: 'grid',
                               gridTemplateColumns: '1fr 90px 76px',
                               alignItems: 'baseline',
@@ -437,12 +474,12 @@ export default function RecibosPanel({ esAdmin, modulos }: RecibosPanelProps) {
                                 fontVariantNumeric: 'tabular-nums',
                                 whiteSpace: 'nowrap',
                                 textAlign: 'right',
-                                color: cancelado ? '#c4757c' : (item.precio_unitario === 0 ? '#cbd5e1' : '#FF6600'),
+                                color: cancelado ? '#c4757c' : (precio === 0 ? '#cbd5e1' : '#FF6600'),
                                 textDecoration: cancelado ? 'line-through' : undefined,
                                 borderLeft: '1px solid #e5e7eb',
                                 paddingLeft: 10,
                               }}>
-                                {fmt(item.precio_unitario)}
+                                {fmt(precio)}
                               </span>
                               <span style={{
                                 fontSize: 12.5,
@@ -457,6 +494,17 @@ export default function RecibosPanel({ esAdmin, modulos }: RecibosPanelProps) {
                               }}>
                                 {fmt(comision)}
                               </span>
+                            </div>
+                            {tarjeta && (
+                              <div style={{
+                                fontSize: 10.5,
+                                color: cancelado ? '#c4757c' : '#64748b',
+                                textDecoration: cancelado ? 'line-through' : undefined,
+                                marginTop: 1,
+                              }}>
+                                Pago mixto: Efectivo {fmt(montoRenglon(item))} + Tarjeta {fmt(montoRenglon(tarjeta))}
+                              </div>
+                            )}
                             </div>
                           );
                         })}
