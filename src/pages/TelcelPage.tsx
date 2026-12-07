@@ -89,6 +89,7 @@ const TelcelPage = () => {
   const [filas, setFilas]             = useState<FilaComision[]>([]);
   const [nombreArchivo, setNombreArchivo] = useState("");
   const [guardando, setGuardando]     = useState(false);
+  const guardandoRef = useRef(false); // candado síncrono contra doble clic
   const [errorMsg, setErrorMsg]       = useState<string | null>(null);
   const [successMsg, setSuccessMsg]   = useState<string | null>(null);
   const [resumenDB, setResumenDB]     = useState<Resumen | null>(null);
@@ -160,18 +161,30 @@ const TelcelPage = () => {
 
   /* ── Guardado en Supabase ── */
   const guardar = async () => {
-    if (!filas.length) return;
+    if (!filas.length || guardandoRef.current) return;
     const sb = getSupabase();
     if (!sb) return;
+    guardandoRef.current = true;
     setGuardando(true);
     setErrorMsg(null);
     setSuccessMsg(null);
 
     try {
+      // Quitar duplicados dentro del archivo (numero+fecha), quedarse con la primera
+      const vistos = new Set<string>();
+      const unicas = filas.filter((f) => {
+        const clave = `${f.numero}|${f.fecha}`;
+        if (vistos.has(clave)) return false;
+        vistos.add(clave);
+        return true;
+      });
+
       const BATCH = 100;
-      for (let i = 0; i < filas.length; i += BATCH) {
-        const lote = filas.slice(i, i + BATCH);
-        const { error } = await sb.from("comisiones_telcel").insert(lote);
+      for (let i = 0; i < unicas.length; i += BATCH) {
+        const lote = unicas.slice(i, i + BATCH);
+        const { error } = await sb
+          .from("comisiones_telcel")
+          .upsert(lote, { onConflict: "numero,fecha", ignoreDuplicates: true });
         if (error) {
           setErrorMsg(`Error al guardar lote ${Math.floor(i / BATCH) + 1}: ${error.message}`);
           return;
@@ -193,6 +206,7 @@ const TelcelPage = () => {
     } catch (err: any) {
       setErrorMsg(`Error inesperado: ${err.message}`);
     } finally {
+      guardandoRef.current = false;
       setGuardando(false);
     }
   };
