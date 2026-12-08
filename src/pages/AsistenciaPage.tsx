@@ -623,6 +623,8 @@ const VistaEmpleado: React.FC = () => {
   const [misRegistros, setMisRegistros] = useState<AsistenciaResumen[]>([]);
   const [cargandoMis, setCargandoMis] = useState(false);
   const [misBuscado, setMisBuscado] = useState(false);
+  // Encargado antes de las 18:00 sin comida: preguntar si sale a comer o termina jornada
+  const [confirmarCheckout, setConfirmarCheckout] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -648,6 +650,8 @@ const VistaEmpleado: React.FC = () => {
   // puede_registrar_comida solo como respaldo si el rol de la sesión no está disponible.
   const rolSesion = (localStorage.getItem("rol") ?? "").trim().toLowerCase();
   const verMisRegistros = rolSesion ? rolSesion === "encargado" : puedeComida;
+  // Encargado = el backend le permite registrar comida (y la sesión no dice otro rol)
+  const esEncargado = puedeComida && (!rolSesion || rolSesion === "encargado");
 
   // Hasta no tener las dos respuestas no se pinta nada: evita que aparezca
   // el CHECK-IN y un instante despues lo tape el aviso de descanso.
@@ -753,6 +757,17 @@ const VistaEmpleado: React.FC = () => {
       },
       () => setSnack({ msg: "Necesitas permitir ubicación para registrar asistencia", sev: "error" })
     );
+  };
+
+  // CHECK-OUT: si es encargado, antes de las 18:00 (hora MX) y hoy no ha salido a comer,
+  // primero pregunta (se equivocan y lo usan en lugar de SALIDA A COMER). Si no, igual que siempre.
+  const handleCheckOut = () => {
+    const minAhora = minutosMX(new Date().toISOString());
+    if (esEncargado && !salioAComer && minAhora !== null && minAhora < 18 * 60) {
+      setConfirmarCheckout(true);
+      return;
+    }
+    handleCheck("salida");
   };
 
   const iniciarStream = async () => {
@@ -908,7 +923,7 @@ const VistaEmpleado: React.FC = () => {
             variant="contained"
             size="large"
             disabled={cargando || cargandoEstado || !yaEntro || yaSalio || enComida}
-            onClick={() => handleCheck("salida")}
+            onClick={handleCheckOut}
             startIcon={<AccessTimeIcon />}
             sx={{
               flex: 1, py: 3, fontSize: 18, fontWeight: 700,
@@ -1065,6 +1080,44 @@ const VistaEmpleado: React.FC = () => {
       )}
 
       {cargando && <Box textAlign="center" mb={2}><CircularProgress /></Box>}
+
+      {/* Encargado: confirmar si el CHECK-OUT era en realidad la salida a comer */}
+      <Dialog open={confirmarCheckout} onClose={() => setConfirmarCheckout(false)} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ fontWeight: 700, textAlign: "center" }}>
+          ¿Vas a salir a comer o terminas tu jornada?
+        </DialogTitle>
+        <DialogContent>
+          <Box display="flex" flexDirection="column" gap={2} pt={1}>
+            <Button
+              variant="contained"
+              size="large"
+              startIcon={<RestaurantIcon />}
+              onClick={() => { setConfirmarCheckout(false); handleCheck("salida_comida"); }}
+              sx={{
+                py: 3, fontSize: 20, fontWeight: 700, color: "#422006",
+                bgcolor: "#facc15", "&:hover": { bgcolor: "#eab308" },
+              }}
+            >
+              SALGO A COMER
+            </Button>
+            <Button
+              variant="contained"
+              size="large"
+              startIcon={<AccessTimeIcon />}
+              onClick={() => { setConfirmarCheckout(false); handleCheck("salida"); }}
+              sx={{
+                py: 1.5, fontSize: 16, fontWeight: 700,
+                bgcolor: "#dc2626", "&:hover": { bgcolor: "#b91c1c" },
+              }}
+            >
+              TERMINO MI JORNADA
+            </Button>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmarCheckout(false)}>Cancelar</Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Encargado: MIS REGISTROS (historial por rango de fechas) */}
       {verMisRegistros && (
