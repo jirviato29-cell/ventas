@@ -147,7 +147,10 @@ export function calcularPromos(carrito: ProductoEnVenta[]): VistaPromo {
     // así que no empujamos "llevas X de GRUPO piezas" como aviso.
     const grupos = Math.ceil(n / grupo);
     const caras = piezas.filter((x) => x.precio > LIMITE_PIEZA_CARA).length;
-    if (caras > grupos) {
+    // 3X2: 1 sola pieza de más de $1,000 en toda la venta. 2DA30: 1 por cada par.
+    if (codigoGrupo === '3X2' && caras > 1) {
+      avisos.push(`${etiquetaPromo(codigoGrupo)}: solo se permite 1 pieza de más de $1,000 por venta (llevas ${caras}).`);
+    } else if (caras > grupos) {
       avisos.push(`${etiquetaPromo(codigoGrupo)}: máximo 1 pieza de más de $1,000 por cada ${grupo} piezas (llevas ${caras}).`);
     }
     const conDescuento = Math.floor(n / grupo);
