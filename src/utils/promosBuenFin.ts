@@ -34,6 +34,7 @@ export const ETIQUETA_PROMO: Record<string, string> = {
   MICA_GRATIS: 'Mica gratis',
   REGALO_PAYJOY: 'Regalo PayJoy',
   REGALO_CONTADO: 'Regalo Contado',
+  REGALO_HIDROGEL: 'Regalo por hidrogel',
 };
 
 // MICA_GRATIS: 1 mica de hidrogel en $0 por cada teléfono participante
@@ -47,23 +48,36 @@ export const CLAVE_MICA_GRATIS = 'MICHIDRO199';
 export const REGALO_PAYJOY = 'REGALO_PAYJOY';
 export const REGALO_CONTADO = 'REGALO_CONTADO';
 export const PRECIO_MIN_REGALO_CONTADO = 1899;
-export const REGALOS_ELEGIDOS = [REGALO_PAYJOY, REGALO_CONTADO];
-export const NOMBRE_REGALO: Record<string, string> = { [REGALO_PAYJOY]: 'PayJoy', [REGALO_CONTADO]: 'de Contado' };
+// REGALO_HIDROGEL: 1 regalo (hoy mica $149) por cada mica de hidrogel (clave
+// MICHIDRO...) comprada sin otra promo; es de accesorios: Efectivo o Tarjeta.
+export const REGALO_HIDROGEL = 'REGALO_HIDROGEL';
+export const PREFIJO_CLAVE_HIDROGEL = 'MICHIDRO';
+export const REGALOS_ELEGIDOS = [REGALO_PAYJOY, REGALO_CONTADO, REGALO_HIDROGEL];
+// Regalos con teléfono: solo en Efectivo. El de hidrogel acepta Efectivo o Tarjeta.
+export const REGALOS_SOLO_EFECTIVO = [REGALO_PAYJOY, REGALO_CONTADO];
+export const NOMBRE_REGALO: Record<string, string> = { [REGALO_PAYJOY]: 'PayJoy', [REGALO_CONTADO]: 'de Contado', [REGALO_HIDROGEL]: 'por mica de hidrogel' };
+// ¿El pago elegido permite el regalo? '' = aún no se elige.
+export const pagoPermiteRegaloDe = (codigo: string, metodoPago: string) =>
+  REGALOS_SOLO_EFECTIVO.includes(codigo) ? (metodoPago === '' || metodoPago === 'efectivo') : metodoPago !== 'dividido';
 // En el sistema el tipo de venta PayJoy se guarda como 'Pajoy'.
 export const esTipoVentaPayjoy = (tv?: string | null) => ['pajoy', 'payjoy'].includes((tv ?? '').trim().toLowerCase());
 export const esRegaloElegido = (p: { promocion?: string | null }) => REGALOS_ELEGIDOS.includes((p.promocion ?? '').toUpperCase());
 export const esRegaloDe = (codigo: string) => (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === codigo;
-// ¿Este renglón es un teléfono que gana el regalo de la promo `codigo`?
+// ¿Este renglón gana el regalo de la promo `codigo`? (un teléfono que califica,
+// o para REGALO_HIDROGEL una mica de hidrogel comprada sin otra promo).
 export const telefonoCalificaRegalo = (
   codigo: string,
-  p: { tipo_producto?: string; tipo_venta?: string | null; precio_unitario: number },
-) => p.tipo_producto === 'telefono' && (
-  codigo === REGALO_PAYJOY
-    ? esTipoVentaPayjoy(p.tipo_venta)
-    : codigo === REGALO_CONTADO
-      ? (p.tipo_venta ?? '').trim().toLowerCase() === 'contado' && p.precio_unitario >= PRECIO_MIN_REGALO_CONTADO
-      : false
-);
+  p: { tipo_producto?: string; tipo_venta?: string | null; precio_unitario: number; clave?: string | null; promocion?: string | null },
+) => codigo === REGALO_HIDROGEL
+  ? p.tipo_producto !== 'telefono' && !(p.promocion ?? '').trim()
+    && (p.clave ?? '').trim().toUpperCase().startsWith(PREFIJO_CLAVE_HIDROGEL)
+  : p.tipo_producto === 'telefono' && (
+    codigo === REGALO_PAYJOY
+      ? esTipoVentaPayjoy(p.tipo_venta)
+      : codigo === REGALO_CONTADO
+        ? (p.tipo_venta ?? '').trim().toLowerCase() === 'contado' && p.precio_unitario >= PRECIO_MIN_REGALO_CONTADO
+        : false
+  );
 // Promos que se calculan aparte y no cuentan para 3X2 / 2DA30.
 export const PROMOS_APARTE = ['FUNDAS30', MICA_GRATIS, ...REGALOS_ELEGIDOS];
 export const esMicaGratis = (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === MICA_GRATIS;
