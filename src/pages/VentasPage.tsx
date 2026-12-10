@@ -626,9 +626,9 @@ const FormularioVentaMultiple = () => {
     );
   }, [carrito, metodoPago, promosActivas]);
 
-  // Regalos con teléfono: 1 por teléfono que califica, solo en Efectivo. Mientras
-  // no se elija el pago se dejan; con Tarjeta o Dividido, o si ya no hay
-  // teléfono que califique, se quitan con un aviso.
+  // Regalos con teléfono: 1 por teléfono que califica. Mientras no se elija el pago
+  // se dejan; si el pago no lo permite (Contado: solo Efectivo; PayJoy e hidrogel:
+  // no con Dividido) o ya no hay teléfono que califique, se quitan con un aviso.
   useEffect(() => {
     if (carrito.length === 0) { setAvisoRegalo(null); return; }
     let nuevo = carrito;
@@ -652,7 +652,7 @@ const FormularioVentaMultiple = () => {
         : `un teléfono de Contado de $${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más cobrado a su precio de lista`;
       avisos.push(
         telefonos === 0 ? `Se quitó el regalo ${nombre}: ya no hay ${queTelefono} en el carrito.`
-          : !pagoPermite ? (codigo === REGALO_HIDROGEL ? `Se quitó el regalo ${nombre}: no aplica con pago Dividido.` : `Se quitó el regalo ${nombre}: solo aplica con pago en Efectivo.`)
+          : !pagoPermite ? (codigo === REGALO_CONTADO ? `Se quitó el regalo ${nombre}: solo aplica con pago en Efectivo.` : `Se quitó el regalo ${nombre}: no aplica con pago Dividido.`)
           : codigo === REGALO_HIDROGEL ? `Se quitó un regalo ${nombre}: es 1 por mica de hidrogel.`
           : `Se quitó un regalo ${nombre}: es 1 por teléfono.`,
       );
@@ -691,8 +691,9 @@ const FormularioVentaMultiple = () => {
   };
   const promoProductoActual = producto ? promoParaProducto(productoClave) : null;
   const carritoConPromo = carrito.some((p) => !!p.promocion);
-  // Con un regalo en el carrito (regalo PayJoy, de Contado o mica gratis) el
-  // pago queda en Efectivo; para cobrar con tarjeta hay que quitar el regalo.
+  // Con el regalo de Contado o la mica gratis en el carrito el pago queda en
+  // Efectivo; para cobrar con tarjeta hay que quitar el regalo. El regalo PayJoy
+  // acepta Efectivo o Tarjeta.
   const carritoConRegalo = carrito.some((p) => REGALOS_SOLO_EFECTIVO.includes((p.promocion ?? '').toUpperCase()) || esMicaGratis(p));
   const vistaPromo = calcularPromos(carrito);
   // Sugerencia Buen Fin: un accesorio "califica" para 3X2/2DA30 si cuesta
@@ -1115,7 +1116,8 @@ const FormularioVentaMultiple = () => {
     if (recargaPasaTope) return `La Recarga de Chip ATO no puede pasar de $${TOPE_RECARGA_CHIP_ATO}.`;
     if (!telefonoMarca || !telefonoModelo || !telefonoPrecio || !telefonoTipo_venta) return 'Faltan datos del teléfono.';
     const p = Number(telefonoPrecio);
-    if (isNaN(p) || p <= 0) return 'Precio inválido.';
+    // PayJoy: el enganche puede ser $0 (a veces no se le cobra nada al cliente).
+    if (isNaN(p) || p < 0 || (p === 0 && !esTipoVentaPayjoy(telefonoTipo_venta))) return 'Precio inválido.';
     return null;
   };
 
@@ -1272,7 +1274,7 @@ const FormularioVentaMultiple = () => {
       promosActivas.some((p) => p.codigo === c)
       && telefonoCalificaRegalo(c, { tipo_producto: 'telefono', tipo_venta: telefonoTipo_venta, precio_unitario: Number(telefonoPrecio) },
         listaDe({ clave: telefonoClave, producto: `${telefonoMarca} ${telefonoModelo}` })));
-    if (codigoRegalo && (metodoPago === '' || metodoPago === 'efectivo')) setDialogRegalo(codigoRegalo);
+    if (codigoRegalo && pagoPermiteRegaloDe(codigoRegalo, metodoPago)) setDialogRegalo(codigoRegalo);
     setTelefonoMarca(''); setTelefonoModelo(''); setTelefonoClave(''); setTelefonoTipo_venta('');
     setTelefonoPrecio(''); setChip_casado(''); setIntentoTelefono(false); setTelefonoRecarga(''); setTelefonoImei(''); setTelefonoClasificacion('');
     setTelefonoEstadoAct(''); setTelefonoOrigen('telcel');
@@ -2214,7 +2216,7 @@ const FormularioVentaMultiple = () => {
   const agregarRegalo = (codigo: string, op: { clave: string; producto: string; precio: number }) => {
     setAvisoRegalo(null);
     setDialogRegalo(null);
-    // Los regalos con teléfono son solo en Efectivo: al elegirlo, el pago queda en Efectivo.
+    // El regalo de Contado es solo en Efectivo: al elegirlo, el pago queda en Efectivo.
     if (REGALOS_SOLO_EFECTIVO.includes(codigo)) { setMetodoPago('efectivo'); setMontoDividido({ efectivo: '', tarjeta: '' }); }
     setCarrito((prev) => [...prev, {
       id: 0, nombre: '', clave: op.clave,
@@ -2512,7 +2514,7 @@ const FormularioVentaMultiple = () => {
                 </Box>
               </Box>
               {regaloPayjoy.promo && regaloPayjoy.opciones.length > 0 && esTipoVentaPayjoy(telefonoTipo_venta) && aviso(
-                <>🎁 <b>Promoción PayJoy:</b> si el cliente paga en Efectivo, se lleva de regalo {regaloPayjoy.opciones.map((o) => o.producto.toLowerCase()).join(' o ')}. Al agregar el teléfono eliges cuál.</>,
+                <>🎁 <b>Promoción PayJoy:</b> con Efectivo o Tarjeta, se lleva de regalo {regaloPayjoy.opciones.map((o) => o.producto.toLowerCase()).join(' o ')}. Al agregar el teléfono eliges cuál.</>,
                 'aviso-promo-payjoy',
               )}
               {telefonoEquipo}
@@ -2668,7 +2670,7 @@ const FormularioVentaMultiple = () => {
                   </Box>
                   {carritoConRegalo ? (
                     <Typography sx={{ fontSize: 12, color: GRIS_ETIQUETA, mt: 0.75 }}>
-                      Con regalo, el pago es en Efectivo. Si el cliente quiere pagar con tarjeta, primero quita el regalo del carrito.
+                      Con el regalo de Contado, el pago es en Efectivo. Si el cliente quiere pagar con tarjeta, primero quita el regalo del carrito.
                     </Typography>
                   ) : carritoConPromo && (
                     <Typography sx={{ fontSize: 12, color: GRIS_ETIQUETA, mt: 0.75 }}>Dividido no aplica con promociones.</Typography>

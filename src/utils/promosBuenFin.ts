@@ -41,9 +41,10 @@ export const ETIQUETA_PROMO: Record<string, string> = {
 // (clave en la promo) vendido de Contado y pagado en Efectivo.
 export const MICA_GRATIS = 'MICA_GRATIS';
 export const CLAVE_MICA_GRATIS = 'MICHIDRO199';
-// Regalos que el cliente elige con su teléfono (1 por teléfono, en $0, solo en
-// Efectivo). Las opciones son las claves de cada promo en la base.
-// REGALO_PAYJOY: teléfono vendido con PayJoy (hoy mica $149 o multicargador $99).
+// Regalos que el cliente elige con su teléfono (1 por teléfono, en $0). Las
+// opciones son las claves de cada promo en la base.
+// REGALO_PAYJOY: teléfono vendido con PayJoy (hoy mica $149 o multicargador $99);
+// Efectivo o Tarjeta, porque el cliente solo paga el enganche (a veces $0).
 // REGALO_CONTADO: teléfono de Contado de $1,899 o más (hoy protector $299 o mica de hidrogel).
 export const REGALO_PAYJOY = 'REGALO_PAYJOY';
 export const REGALO_CONTADO = 'REGALO_CONTADO';
@@ -53,8 +54,8 @@ export const PRECIO_MIN_REGALO_CONTADO = 1899;
 export const REGALO_HIDROGEL = 'REGALO_HIDROGEL';
 export const PREFIJO_CLAVE_HIDROGEL = 'MICHIDRO';
 export const REGALOS_ELEGIDOS = [REGALO_PAYJOY, REGALO_CONTADO, REGALO_HIDROGEL];
-// Regalos con teléfono: solo en Efectivo. El de hidrogel acepta Efectivo o Tarjeta.
-export const REGALOS_SOLO_EFECTIVO = [REGALO_PAYJOY, REGALO_CONTADO];
+// Solo en Efectivo: el regalo de Contado. PayJoy e hidrogel aceptan Efectivo o Tarjeta.
+export const REGALOS_SOLO_EFECTIVO = [REGALO_CONTADO];
 export const NOMBRE_REGALO: Record<string, string> = { [REGALO_PAYJOY]: 'PayJoy', [REGALO_CONTADO]: 'de Contado', [REGALO_HIDROGEL]: 'por mica de hidrogel' };
 // ¿El pago elegido permite el regalo? '' = aún no se elige.
 export const pagoPermiteRegaloDe = (codigo: string, metodoPago: string) =>
