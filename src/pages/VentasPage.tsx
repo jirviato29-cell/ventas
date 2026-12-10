@@ -2941,6 +2941,8 @@ const FormularioVentaMultiple = () => {
         <Typography variant="body2" color="text.secondary">
           {regaloAbierto?.codigo === REGALO_HIDROGEL
             ? <>Por comprar la mica de hidrogel, el cliente se lleva este regalo. Aplica pagando en Efectivo o Tarjeta (no en Dividido). Va en $0 en el ticket y se descuenta de tu inventario.</>
+            : regaloAbierto?.codigo === REGALO_PAYJOY
+            ? <>Por la compra del teléfono PayJoy, pregúntale al cliente cuál regalo prefiere. Aplica pagando en Efectivo o Tarjeta (no en Dividido). Va en $0 en el ticket y se descuenta de tu inventario.</>
             : <>Primero confirma con el cliente que paga en <b>Efectivo</b>: el regalo solo aplica así y, al elegirlo, el pago queda en Efectivo. Luego pregúntale cuál prefiere. Va en $0 en el ticket y se descuenta de tu inventario.</>}
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 2 }}>
@@ -2954,7 +2956,7 @@ const FormularioVentaMultiple = () => {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={() => setDialogRegalo(null)} sx={{ color: '#475569', fontWeight: 700, textTransform: 'none' }}>
-          {regaloAbierto?.codigo === REGALO_HIDROGEL ? 'Ahora no' : 'Paga con tarjeta o dividido, sin regalo'}
+          {regaloAbierto?.codigo === REGALO_CONTADO ? 'Paga con tarjeta o dividido, sin regalo' : 'Ahora no'}
         </Button>
       </DialogActions>
     </Dialog>
