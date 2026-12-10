@@ -32,15 +32,23 @@ export const ETIQUETA_PROMO: Record<string, string> = {
   '2DA30': '2.ª pieza al 30%',
   FUNDAS30: 'Fundas 30%',
   MICA_GRATIS: 'Mica gratis',
+  REGALO_PAYJOY: 'Regalo PayJoy',
 };
 
 // MICA_GRATIS: 1 mica de hidrogel en $0 por cada teléfono participante
 // (clave en la promo) vendido de Contado y pagado en Efectivo.
 export const MICA_GRATIS = 'MICA_GRATIS';
 export const CLAVE_MICA_GRATIS = 'MICHIDRO199';
+// REGALO_PAYJOY: 1 regalo en $0 por cada teléfono vendido con PayJoy y pagado
+// en Efectivo. El cliente elige uno de los accesorios de la lista de claves de
+// la promo (hoy MIC149 mica de $149 y MUL99 multicargador de $99).
+export const REGALO_PAYJOY = 'REGALO_PAYJOY';
+// En el sistema el tipo de venta PayJoy se guarda como 'Pajoy'.
+export const esTipoVentaPayjoy = (tv?: string | null) => ['pajoy', 'payjoy'].includes((tv ?? '').trim().toLowerCase());
 // Promos que se calculan aparte y no cuentan para 3X2 / 2DA30.
-export const PROMOS_APARTE = ['FUNDAS30', MICA_GRATIS];
+export const PROMOS_APARTE = ['FUNDAS30', MICA_GRATIS, REGALO_PAYJOY];
 export const esMicaGratis = (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === MICA_GRATIS;
+export const esRegaloPayjoy = (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === REGALO_PAYJOY;
 
 export const etiquetaPromo = (codigo?: string | null) =>
   codigo ? ETIQUETA_PROMO[codigo.toUpperCase()] ?? codigo : '';
@@ -80,9 +88,9 @@ export function calcularPromos(carrito: ProductoEnVenta[]): VistaPromo {
       .forEach(({ p, idx }) => sumar(idx, r2(p.precio_unitario * 0.7), p.cantidad));
   }
 
-  // Mica gratis: va en $0; sus reglas se validan en VentasPage y en el backend.
+  // Mica gratis y regalo PayJoy: van en $0; sus reglas se validan en VentasPage y en el backend.
   conPromo
-    .filter(({ p }) => esMicaGratis(p))
+    .filter(({ p }) => esMicaGratis(p) || esRegaloPayjoy(p))
     .forEach(({ p, idx }) => sumar(idx, 0, p.cantidad));
 
   if (codigoGrupo === '3X2' || codigoGrupo === '2DA30') {

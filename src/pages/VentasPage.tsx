@@ -27,7 +27,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PLANES_CASCADA } from '../data/planesCascada';
 import { usaDisenoNuevo } from '../data/modulosDisenoNuevo';
 import { imprimirTicket } from '../utils/imprimirTicket';
-import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis } from '../utils/promosBuenFin';
+import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, esRegaloPayjoy, esTipoVentaPayjoy } from '../utils/promosBuenFin';
 import { calcComision } from '../utils/calcComision';
 import RecibosPanel from '../components/RecibosPanel';
 import AvanceMetaDia from '../components/AvanceMetaDia';
@@ -357,6 +357,9 @@ const FormularioVentaMultiple = () => {
   const [promoSel, setPromoSel] = useState<null | '3X2' | '2DA30'>(null);
   // Aviso cuando se quita sola una mica gratis del carrito.
   const [avisoMicaGratis, setAvisoMicaGratis] = useState<string | null>(null);
+  // Regalo PayJoy: diálogo para elegir mica o multicargador, y aviso cuando se quita solo.
+  const [dialogRegaloPayjoyOpen, setDialogRegaloPayjoyOpen] = useState(false);
+  const [avisoRegaloPayjoy, setAvisoRegaloPayjoy] = useState<string | null>(null);
   // Sugerencia Buen Fin: confirmación antes de cobrar sin promoción.
   const [confirmSinPromoOpen, setConfirmSinPromoOpen] = useState(false);
   // Diálogo cuando se intenta registrar con 3X2 y menos de 3 piezas.
@@ -622,6 +625,33 @@ const FormularioVentaMultiple = () => {
     );
   }, [carrito, metodoPago, promosActivas]);
 
+  // Regalo PayJoy: 1 por teléfono PayJoy, solo en Efectivo. Mientras no se
+  // elija el pago se deja; con Tarjeta o Dividido, o sin teléfono PayJoy, se quita.
+  useEffect(() => {
+    if (carrito.length === 0) { setAvisoRegaloPayjoy(null); return; }
+    const regalos = carrito.filter(esRegaloPayjoy).reduce((s, p) => s + p.cantidad, 0);
+    if (regalos === 0) return;
+    const telefonosPayjoy = carrito
+      .filter((p) => p.tipo_producto === 'telefono' && esTipoVentaPayjoy(p.tipo_venta))
+      .reduce((s, p) => s + p.cantidad, 0);
+    const pagoPermite = metodoPago === 'efectivo' || metodoPago === '';
+    const permitidos = pagoPermite ? telefonosPayjoy : 0;
+    if (regalos <= permitidos) return;
+    let sobran = regalos - permitidos;
+    const nuevo = [...carrito];
+    for (let i = nuevo.length - 1; i >= 0 && sobran > 0; i--) {
+      if (esRegaloPayjoy(nuevo[i])) { sobran -= nuevo[i].cantidad; nuevo.splice(i, 1); }
+    }
+    setCarrito(nuevo);
+    setAvisoRegaloPayjoy(
+      telefonosPayjoy === 0
+        ? 'Se quitó el regalo PayJoy: ya no hay un teléfono PayJoy en el carrito.'
+        : !pagoPermite
+          ? 'Se quitó el regalo PayJoy: solo aplica con pago en Efectivo.'
+          : 'Se quitó un regalo PayJoy: es 1 por teléfono PayJoy.',
+    );
+  }, [carrito, metodoPago]);
+
   // ── Acciones ─────────────────────────────────────────────────────────────
   // ── Promos Buen Fin (valores derivados, sin hooks) ─────────────────────
   const promosBoton = (['3X2', '2DA30'] as const).filter((c) => promosActivas.some((p) => p.codigo === c));
@@ -687,6 +717,7 @@ const FormularioVentaMultiple = () => {
       precio_original: r.precio_original,
       promocion: !r.promocion ? null
         : r.promocion.toUpperCase() === MICA_GRATIS ? 'REGALO con teléfono'
+        : r.promocion.toUpperCase() === REGALO_PAYJOY ? 'REGALO PayJoy'
         : etiquetaPromo(r.promocion),
     }));
   };
@@ -1212,6 +1243,13 @@ const FormularioVentaMultiple = () => {
       monto_recarga: montoRecargaTel,
       tipo_venta: telefonoTipo_venta,
     }]);
+    // Regalo PayJoy: al agregar un teléfono PayJoy se abre la elección del regalo
+    // (si la promo está activa y el pago no es ya Tarjeta o Dividido).
+    if (esTipoVentaPayjoy(telefonoTipo_venta)
+      && promosActivas.some((p) => p.codigo === REGALO_PAYJOY)
+      && (metodoPago === '' || metodoPago === 'efectivo')) {
+      setDialogRegaloPayjoyOpen(true);
+    }
     setTelefonoMarca(''); setTelefonoModelo(''); setTelefonoClave(''); setTelefonoTipo_venta('');
     setTelefonoPrecio(''); setChip_casado(''); setIntentoTelefono(false); setTelefonoRecarga(''); setTelefonoImei(''); setTelefonoClasificacion('');
     setTelefonoEstadoAct(''); setTelefonoOrigen('telcel');
@@ -2114,6 +2152,7 @@ const FormularioVentaMultiple = () => {
     'FUNDAS30': { fondo: '#FCE7F3', color: '#EC4899', degradado: 'linear-gradient(135deg, #DB2777 0%, #F472B6 100%)' },
   };
   COLOR_PROMO[MICA_GRATIS] = { fondo: '#FAE8FF', color: '#C026D3', degradado: 'linear-gradient(135deg, #A21CAF 0%, #E879F9 100%)' };
+  COLOR_PROMO[REGALO_PAYJOY] = { fondo: '#E0F2FE', color: '#0284C7', degradado: 'linear-gradient(135deg, #0369A1 0%, #38BDF8 100%)' };
   const colorPromo = (codigo?: string | null) => (codigo ? COLOR_PROMO[codigo.toUpperCase()] : undefined);
   // Mica gratis: el botón aparece mientras haya teléfonos participantes de
   // Contado sin su mica y el pago sea Efectivo (1 mica por teléfono).
@@ -2135,6 +2174,33 @@ const FormularioVentaMultiple = () => {
       precio_unitario: inv?.precio ?? 199,
       tipo_producto: 'accesorios',
       promocion: MICA_GRATIS,
+    }]);
+  };
+  // Regalo PayJoy: opciones según las claves de la promo (precio y nombre del
+  // inventario general). Falta regalo mientras haya teléfonos PayJoy sin el suyo.
+  const promoRegaloPayjoy = promosActivas.find((p) => p.codigo === REGALO_PAYJOY);
+  const opcionesRegaloPayjoy = (promoRegaloPayjoy?.claves ?? []).map((c) => {
+    const inv = productos.find((p) => normClave(p.clave) === normClave(c));
+    return { clave: normClave(c), producto: inv?.producto || normClave(c), precio: Number(inv?.precio ?? 0) };
+  });
+  const telefonosPayjoyCarrito = carrito
+    .filter((p) => p.tipo_producto === 'telefono' && esTipoVentaPayjoy(p.tipo_venta))
+    .reduce((s, p) => s + p.cantidad, 0);
+  const regalosPayjoyEnCarrito = carrito.filter(esRegaloPayjoy).reduce((s, p) => s + p.cantidad, 0);
+  const faltaRegaloPayjoy = !!promoRegaloPayjoy && opcionesRegaloPayjoy.length > 0
+    && (metodoPago === '' || metodoPago === 'efectivo')
+    && telefonosPayjoyCarrito > regalosPayjoyEnCarrito;
+  const agregarRegaloPayjoy = (op: { clave: string; producto: string; precio: number }) => {
+    setAvisoRegaloPayjoy(null);
+    setDialogRegaloPayjoyOpen(false);
+    setCarrito((prev) => [...prev, {
+      id: 0, nombre: '', clave: op.clave,
+      producto: op.producto,
+      cantidad: 1,
+      // Precio de lista; calcularPromos y el backend lo dejan en $0.
+      precio_unitario: op.precio,
+      tipo_producto: 'accesorios',
+      promocion: REGALO_PAYJOY,
     }]);
   };
   const TIPOS_NUEVO = {
@@ -2399,6 +2465,10 @@ const FormularioVentaMultiple = () => {
                   ))}
                 </Box>
               </Box>
+              {esTipoVentaPayjoy(telefonoTipo_venta) && promoRegaloPayjoy && opcionesRegaloPayjoy.length > 0 && aviso(
+                <>🎁 <b>Promoción PayJoy:</b> si el cliente paga en Efectivo, se lleva de regalo {opcionesRegaloPayjoy.map((o) => o.producto.toLowerCase()).join(' o ')}. Al agregar el teléfono eliges cuál.</>,
+                'aviso-promo-payjoy',
+              )}
               {telefonoEquipo}
               <TextField label="Precio" type="number" value={telefonoPrecio} onChange={(e) => setTelefonoPrecio(e.target.value)}
                 fullWidth size="small" margin="dense"
@@ -2496,6 +2566,19 @@ const FormularioVentaMultiple = () => {
                   </Box>
                 )}
                 {avisoMicaGratis && aviso(avisoMicaGratis, 'aviso-mica')}
+                {faltaRegaloPayjoy && (
+                  <Box component="button" type="button" onClick={() => setDialogRegaloPayjoyOpen(true)}
+                    sx={{
+                      fontFamily: 'inherit', cursor: 'pointer', width: '100%', mt: 1.5, py: '12px', px: '14px',
+                      borderRadius: '14px', border: 0, color: '#fff', fontSize: 15, fontWeight: 800,
+                      background: 'linear-gradient(135deg, #0369A1 0%, #38BDF8 100%)',
+                      boxShadow: '0 6px 16px rgba(2,132,199,0.35)',
+                      '&:active': { transform: 'translateY(1px)' },
+                    }}>
+                    🎁 Elegir regalo PayJoy
+                  </Box>
+                )}
+                {avisoRegaloPayjoy && aviso(avisoRegaloPayjoy, 'aviso-regalo-payjoy')}
                 {vistaPromo.avisos.map((a) => aviso(a, a))}
 
                 <Box sx={{ position: 'relative', overflow: 'hidden', bgcolor: NAVY, borderRadius: '18px', px: '20px', py: '18px', mt: 2 }}>
@@ -2778,6 +2861,31 @@ const FormularioVentaMultiple = () => {
           onClick={() => setDialog2DA30Limite(null)}
           sx={{ color: '#475569', fontWeight: 700, textTransform: 'none' }}>
           Cancelar
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
+  // Regalo PayJoy: elegir mica o multicargador (1 por teléfono PayJoy, en Efectivo).
+  const dialogRegaloPayjoy = (
+    <Dialog open={dialogRegaloPayjoyOpen && faltaRegaloPayjoy} onClose={() => setDialogRegaloPayjoyOpen(false)} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ fontWeight: 800 }}>🎁 ¡Venta PayJoy con regalo!</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary">
+          Pregúntale al cliente cuál prefiere. Va en $0 en el ticket, se descuenta de tu inventario y solo aplica con pago en Efectivo.
+        </Typography>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 2 }}>
+          {opcionesRegaloPayjoy.map((op) => (
+            <Button key={op.clave} variant="contained" onClick={() => agregarRegaloPayjoy(op)}
+              sx={{ bgcolor: '#0284c7', color: '#fff', fontWeight: 800, textTransform: 'none', boxShadow: 'none', py: 1.25, fontSize: 15, '&:hover': { bgcolor: '#0369a1' } }}>
+              {op.producto}
+            </Button>
+          ))}
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={() => setDialogRegaloPayjoyOpen(false)} sx={{ color: '#475569', fontWeight: 700, textTransform: 'none' }}>
+          Ahora no
         </Button>
       </DialogActions>
     </Dialog>
@@ -3666,6 +3774,7 @@ const FormularioVentaMultiple = () => {
         })()}
         {confirmSinPromoDialog}
         {dialogFalta3X2}
+        {dialogRegaloPayjoy}
         {dialog2DA30LimiteEl}
       </Box>
     );
@@ -4261,6 +4370,7 @@ const FormularioVentaMultiple = () => {
       </Dialog>
       {confirmSinPromoDialog}
       {dialogFalta3X2}
+      {dialogRegaloPayjoy}
       {dialog2DA30LimiteEl}
     </Box>
   );
