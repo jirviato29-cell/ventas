@@ -32,14 +32,40 @@ export const ETIQUETA_PROMO: Record<string, string> = {
   '2DA30': '2.ª pieza al 30%',
   FUNDAS30: 'Fundas 30%',
   MICA_GRATIS: 'Mica gratis',
+  REGALO_PAYJOY: 'Regalo PayJoy',
+  REGALO_CONTADO: 'Regalo Contado',
 };
 
 // MICA_GRATIS: 1 mica de hidrogel en $0 por cada teléfono participante
 // (clave en la promo) vendido de Contado y pagado en Efectivo.
 export const MICA_GRATIS = 'MICA_GRATIS';
 export const CLAVE_MICA_GRATIS = 'MICHIDRO199';
+// Regalos que el cliente elige con su teléfono (1 por teléfono, en $0, solo en
+// Efectivo). Las opciones son las claves de cada promo en la base.
+// REGALO_PAYJOY: teléfono vendido con PayJoy (hoy mica $149 o multicargador $99).
+// REGALO_CONTADO: teléfono de Contado de $1,899 o más (hoy protector $299 o mica de hidrogel).
+export const REGALO_PAYJOY = 'REGALO_PAYJOY';
+export const REGALO_CONTADO = 'REGALO_CONTADO';
+export const PRECIO_MIN_REGALO_CONTADO = 1899;
+export const REGALOS_ELEGIDOS = [REGALO_PAYJOY, REGALO_CONTADO];
+export const NOMBRE_REGALO: Record<string, string> = { [REGALO_PAYJOY]: 'PayJoy', [REGALO_CONTADO]: 'de Contado' };
+// En el sistema el tipo de venta PayJoy se guarda como 'Pajoy'.
+export const esTipoVentaPayjoy = (tv?: string | null) => ['pajoy', 'payjoy'].includes((tv ?? '').trim().toLowerCase());
+export const esRegaloElegido = (p: { promocion?: string | null }) => REGALOS_ELEGIDOS.includes((p.promocion ?? '').toUpperCase());
+export const esRegaloDe = (codigo: string) => (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === codigo;
+// ¿Este renglón es un teléfono que gana el regalo de la promo `codigo`?
+export const telefonoCalificaRegalo = (
+  codigo: string,
+  p: { tipo_producto?: string; tipo_venta?: string | null; precio_unitario: number },
+) => p.tipo_producto === 'telefono' && (
+  codigo === REGALO_PAYJOY
+    ? esTipoVentaPayjoy(p.tipo_venta)
+    : codigo === REGALO_CONTADO
+      ? (p.tipo_venta ?? '').trim().toLowerCase() === 'contado' && p.precio_unitario >= PRECIO_MIN_REGALO_CONTADO
+      : false
+);
 // Promos que se calculan aparte y no cuentan para 3X2 / 2DA30.
-export const PROMOS_APARTE = ['FUNDAS30', MICA_GRATIS];
+export const PROMOS_APARTE = ['FUNDAS30', MICA_GRATIS, ...REGALOS_ELEGIDOS];
 export const esMicaGratis = (p: { promocion?: string | null }) => (p.promocion ?? '').toUpperCase() === MICA_GRATIS;
 
 export const etiquetaPromo = (codigo?: string | null) =>
@@ -80,9 +106,9 @@ export function calcularPromos(carrito: ProductoEnVenta[]): VistaPromo {
       .forEach(({ p, idx }) => sumar(idx, r2(p.precio_unitario * 0.7), p.cantidad));
   }
 
-  // Mica gratis: va en $0; sus reglas se validan en VentasPage y en el backend.
+  // Mica gratis y regalos elegidos: van en $0; sus reglas se validan en VentasPage y en el backend.
   conPromo
-    .filter(({ p }) => esMicaGratis(p))
+    .filter(({ p }) => esMicaGratis(p) || esRegaloElegido(p))
     .forEach(({ p, idx }) => sumar(idx, 0, p.cantidad));
 
   if (codigoGrupo === '3X2' || codigoGrupo === '2DA30') {
