@@ -27,7 +27,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PLANES_CASCADA } from '../data/planesCascada';
 import { usaDisenoNuevo } from '../data/modulosDisenoNuevo';
 import { imprimirTicket } from '../utils/imprimirTicket';
-import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, esRegaloElegido, telefonoCalificaRegalo } from '../utils/promosBuenFin';
+import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, esRegaloElegido, telefonoCalificaRegalo, REGALO_HIDROGEL, REGALOS_SOLO_EFECTIVO, pagoPermiteRegaloDe } from '../utils/promosBuenFin';
 import { calcComision } from '../utils/calcComision';
 import RecibosPanel from '../components/RecibosPanel';
 import AvanceMetaDia from '../components/AvanceMetaDia';
@@ -631,7 +631,6 @@ const FormularioVentaMultiple = () => {
   // teléfono que califique, se quitan con un aviso.
   useEffect(() => {
     if (carrito.length === 0) { setAvisoRegalo(null); return; }
-    const pagoPermite = metodoPago === 'efectivo' || metodoPago === '';
     let nuevo = carrito;
     const avisos: string[] = [];
     REGALOS_ELEGIDOS.forEach((codigo) => {
@@ -639,6 +638,7 @@ const FormularioVentaMultiple = () => {
       const regalos = nuevo.filter(esDe).reduce((s, p) => s + p.cantidad, 0);
       if (regalos === 0) return;
       const telefonos = nuevo.filter((p) => telefonoCalificaRegalo(codigo, p)).reduce((s, p) => s + p.cantidad, 0);
+      const pagoPermite = pagoPermiteRegaloDe(codigo, metodoPago);
       const permitidos = pagoPermite ? telefonos : 0;
       if (regalos <= permitidos) return;
       let sobran = regalos - permitidos;
@@ -647,10 +647,13 @@ const FormularioVentaMultiple = () => {
         if (esDe(nuevo[i])) { sobran -= nuevo[i].cantidad; nuevo.splice(i, 1); }
       }
       const nombre = NOMBRE_REGALO[codigo];
-      const queTelefono = codigo === REGALO_PAYJOY ? 'un teléfono PayJoy' : `un teléfono de Contado de $${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más`;
+      const queTelefono = codigo === REGALO_PAYJOY ? 'un teléfono PayJoy'
+        : codigo === REGALO_HIDROGEL ? 'una mica de hidrogel comprada (sin otra promoción)'
+        : `un teléfono de Contado de $${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más`;
       avisos.push(
         telefonos === 0 ? `Se quitó el regalo ${nombre}: ya no hay ${queTelefono} en el carrito.`
-          : !pagoPermite ? `Se quitó el regalo ${nombre}: solo aplica con pago en Efectivo.`
+          : !pagoPermite ? (codigo === REGALO_HIDROGEL ? `Se quitó el regalo ${nombre}: no aplica con pago Dividido.` : `Se quitó el regalo ${nombre}: solo aplica con pago en Efectivo.`)
+          : codigo === REGALO_HIDROGEL ? `Se quitó un regalo ${nombre}: es 1 por mica de hidrogel.`
           : `Se quitó un regalo ${nombre}: es 1 por teléfono.`,
       );
     });
@@ -684,7 +687,7 @@ const FormularioVentaMultiple = () => {
   const carritoConPromo = carrito.some((p) => !!p.promocion);
   // Con un regalo en el carrito (regalo PayJoy, de Contado o mica gratis) el
   // pago queda en Efectivo; para cobrar con tarjeta hay que quitar el regalo.
-  const carritoConRegalo = carrito.some((p) => esRegaloElegido(p) || esMicaGratis(p));
+  const carritoConRegalo = carrito.some((p) => REGALOS_SOLO_EFECTIVO.includes((p.promocion ?? '').toUpperCase()) || esMicaGratis(p));
   const vistaPromo = calcularPromos(carrito);
   // Sugerencia Buen Fin: un accesorio "califica" para 3X2/2DA30 si cuesta
   // ≤ $1,000 (misma regla de calcularPromos: las piezas caras no pueden ser
@@ -727,6 +730,7 @@ const FormularioVentaMultiple = () => {
         : r.promocion.toUpperCase() === MICA_GRATIS ? 'REGALO con teléfono'
         : r.promocion.toUpperCase() === REGALO_PAYJOY ? 'REGALO PayJoy'
         : r.promocion.toUpperCase() === REGALO_CONTADO ? 'REGALO Contado'
+        : r.promocion.toUpperCase() === REGALO_HIDROGEL ? 'REGALO por mica de hidrogel'
         : etiquetaPromo(r.promocion),
     }));
   };
@@ -769,6 +773,10 @@ const FormularioVentaMultiple = () => {
       return;
     }
     setCarrito([...carrito, { producto, clave: productoClave, cantidad, precio_unitario: precioFinal, id: 0, nombre: '', tipo_producto: 'accesorios', ...(promo ? { promocion: promo } : {}) }]);
+    // Regalo por mica de hidrogel: si es una mica de hidrogel sin otra promo, se abre la ventana del regalo.
+    if (!promo && promosActivas.some((p) => p.codigo === REGALO_HIDROGEL)
+      && telefonoCalificaRegalo(REGALO_HIDROGEL, { tipo_producto: 'accesorios', clave: productoClave, precio_unitario: precioFinal })
+      && pagoPermiteRegaloDe(REGALO_HIDROGEL, metodoPago)) setDialogRegalo(REGALO_HIDROGEL);
     setProducto('');
     setProductoClave('');
     setCantidad(1);
@@ -2161,12 +2169,12 @@ const FormularioVentaMultiple = () => {
   };
   COLOR_PROMO[MICA_GRATIS] = { fondo: '#FAE8FF', color: '#C026D3', degradado: 'linear-gradient(135deg, #A21CAF 0%, #E879F9 100%)' };
   COLOR_PROMO[REGALO_PAYJOY] = { fondo: '#E0F2FE', color: '#0284C7', degradado: 'linear-gradient(135deg, #0369A1 0%, #38BDF8 100%)' };
+  COLOR_PROMO[REGALO_HIDROGEL] = { fondo: '#F3E8FF', color: '#9333EA', degradado: 'linear-gradient(135deg, #7E22CE 0%, #C084FC 100%)' };
   COLOR_PROMO[REGALO_CONTADO] = { fondo: '#DCFCE7', color: '#16A34A', degradado: 'linear-gradient(135deg, #15803D 0%, #4ADE80 100%)' };
   const colorPromo = (codigo?: string | null) => (codigo ? COLOR_PROMO[codigo.toUpperCase()] : undefined);
   // Regalos con teléfono: opciones según las claves de cada promo (nombre y
   // precio del inventario general); falta regalo mientras haya teléfonos que
   // califican sin el suyo y el pago sea Efectivo o aún no se elija.
-  const pagoPermiteRegalo = metodoPago === '' || metodoPago === 'efectivo';
   const infoRegalo = (codigo: string) => {
     const promo = promosActivas.find((p) => p.codigo === codigo);
     const opciones = (promo?.claves ?? []).map((c) => {
@@ -2176,7 +2184,7 @@ const FormularioVentaMultiple = () => {
     const telefonos = carrito.filter((p) => telefonoCalificaRegalo(codigo, p)).reduce((s, p) => s + p.cantidad, 0);
     const regalos = carrito.filter(esRegaloDe(codigo)).reduce((s, p) => s + p.cantidad, 0);
     return { codigo, promo, opciones, telefonos, regalos,
-      falta: !!promo && opciones.length > 0 && pagoPermiteRegalo && telefonos > regalos };
+      falta: !!promo && opciones.length > 0 && pagoPermiteRegaloDe(codigo, metodoPago) && telefonos > regalos };
   };
   const regaloPayjoy = infoRegalo(REGALO_PAYJOY);
   const regaloContadoBase = infoRegalo(REGALO_CONTADO);
@@ -2191,13 +2199,14 @@ const FormularioVentaMultiple = () => {
   const micasGratisYa = carrito.filter(esMicaGratis).reduce((s, p) => s + p.cantidad, 0);
   const quedaRegaloContado = micasGratisYa + regaloContadoBase.regalos < telContadoConAlgunRegalo;
   const regaloContado = { ...regaloContadoBase, falta: regaloContadoBase.falta && quedaRegaloContado };
-  const regalosConTelefono = [regaloPayjoy, regaloContado];
+  const regaloHidrogel = infoRegalo(REGALO_HIDROGEL);
+  const regalosConTelefono = [regaloPayjoy, regaloContado, regaloHidrogel];
   const regaloAbierto = regalosConTelefono.find((r) => r.codigo === dialogRegalo && r.falta) ?? null;
   const agregarRegalo = (codigo: string, op: { clave: string; producto: string; precio: number }) => {
     setAvisoRegalo(null);
     setDialogRegalo(null);
-    // El regalo es solo en Efectivo: al elegirlo, el pago queda en Efectivo.
-    setMetodoPago('efectivo'); setMontoDividido({ efectivo: '', tarjeta: '' });
+    // Los regalos con teléfono son solo en Efectivo: al elegirlo, el pago queda en Efectivo.
+    if (REGALOS_SOLO_EFECTIVO.includes(codigo)) { setMetodoPago('efectivo'); setMontoDividido({ efectivo: '', tarjeta: '' }); }
     setCarrito((prev) => [...prev, {
       id: 0, nombre: '', clave: op.clave,
       producto: op.producto,
@@ -2903,15 +2912,19 @@ const FormularioVentaMultiple = () => {
     </Dialog>
   );
 
-  // Regalo con teléfono: elegir cuál se lleva el cliente (1 por teléfono, en Efectivo).
+  // Regalo con teléfono o con mica de hidrogel: elegir cuál se lleva el cliente.
   const dialogRegaloTelefono = (
     <Dialog open={!!regaloAbierto} onClose={() => setDialogRegalo(null)} maxWidth="xs" fullWidth>
       <DialogTitle sx={{ fontWeight: 800 }}>
-        🎁 {regaloAbierto?.codigo === REGALO_PAYJOY ? '¡Venta PayJoy con regalo!' : '¡Teléfono de Contado con regalo!'}
+        🎁 {regaloAbierto?.codigo === REGALO_PAYJOY ? '¡Venta PayJoy con regalo!'
+          : regaloAbierto?.codigo === REGALO_HIDROGEL ? '¡Mica de hidrogel con regalo!'
+          : '¡Teléfono de Contado con regalo!'}
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary">
-          Primero confirma con el cliente que paga en <b>Efectivo</b>: el regalo solo aplica así y, al elegirlo, el pago queda en Efectivo. Luego pregúntale cuál prefiere. Va en $0 en el ticket y se descuenta de tu inventario.
+          {regaloAbierto?.codigo === REGALO_HIDROGEL
+            ? <>Por comprar la mica de hidrogel, el cliente se lleva este regalo. Aplica pagando en Efectivo o Tarjeta (no en Dividido). Va en $0 en el ticket y se descuenta de tu inventario.</>
+            : <>Primero confirma con el cliente que paga en <b>Efectivo</b>: el regalo solo aplica así y, al elegirlo, el pago queda en Efectivo. Luego pregúntale cuál prefiere. Va en $0 en el ticket y se descuenta de tu inventario.</>}
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 2 }}>
           {(regaloAbierto?.opciones ?? []).map((op) => (
@@ -2924,7 +2937,7 @@ const FormularioVentaMultiple = () => {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={() => setDialogRegalo(null)} sx={{ color: '#475569', fontWeight: 700, textTransform: 'none' }}>
-          Paga con tarjeta o dividido, sin regalo
+          {regaloAbierto?.codigo === REGALO_HIDROGEL ? 'Ahora no' : 'Paga con tarjeta o dividido, sin regalo'}
         </Button>
       </DialogActions>
     </Dialog>
