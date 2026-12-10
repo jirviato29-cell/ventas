@@ -21,8 +21,10 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import axios from 'axios';
+import { obtenerRolDesdeToken } from '../components/Token';
 
 const API = "/api";
+const esEncargado = () => obtenerRolDesdeToken() === 'encargado';
 const authH = () => ({ Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` });
 
 interface ModuloItem {
@@ -99,7 +101,7 @@ const QuienTienePage: React.FC = () => {
         🔍 ¿Quién tiene?
       </Typography>
       <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-        Busca un producto para ver en qué módulos hay stock
+        {esEncargado() ? 'Busca un teléfono para ver en qué módulos hay stock' : 'Busca un producto para ver en qué módulos hay stock'}
       </Typography>
 
       {/* Barra de búsqueda + botón stock */}
@@ -112,7 +114,7 @@ const QuienTienePage: React.FC = () => {
       >
         <TextField
           fullWidth
-          placeholder="Ej: iPhone 14, mica, cable usb, protector..."
+          placeholder={esEncargado() ? 'Ej: iPhone 14, Samsung A15, Moto G...' : 'Ej: iPhone 14, mica, cable usb, protector...'}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           autoComplete="off"

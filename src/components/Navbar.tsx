@@ -402,6 +402,7 @@ const Navbar = () => {
                   <Button sx={navBtnSx} component={Link} to="/inventario/modulo">Inventario</Button>
                   <Button sx={navBtnSx} component={Link} to="/ventas/chips">Chips</Button>
                   <Button sx={navBtnSx} component={Link} to="/corte" startIcon={<ContentCutIcon />}>Corte</Button>
+                  <Button sx={navBtnSx} component={Link} to="/quien-tiene">QUIEN TIENE</Button>
                   <Button sx={navBtnSx} component={Link} to="/ranking">ESTADÍSTICAS</Button>
                 </>
               )}
@@ -837,6 +838,11 @@ const Navbar = () => {
                 <ListItemText primary="CORTE" primaryTypographyProps={{ fontWeight: 700 }} />
               </ListItemButton>
               {/* INVENTARIO, RESUMEN DEL DÍA e HISTORIAL ya no van en el menú del encargado */}
+              {/* QUIEN TIENE: el encargado solo ve teléfonos (lo filtra el backend) */}
+              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/quien-tiene")}>
+                <ListItemIcon sx={drawerIconSx}><ManageSearchIcon /></ListItemIcon>
+                <ListItemText primary="QUIEN TIENE" primaryTypographyProps={{ fontWeight: 700 }} />
+              </ListItemButton>
               {!modulo.toLowerCase().includes("cadena") && (
                 <ListItemButton sx={drawerItemSx} onClick={() => navegar("/como-van")}>
                   <ListItemIcon sx={drawerIconSx}><EmojiEventsIcon /></ListItemIcon>
