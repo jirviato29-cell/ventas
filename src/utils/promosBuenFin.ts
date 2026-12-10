@@ -67,8 +67,9 @@ export const esRegaloDe = (codigo: string) => (p: { promocion?: string | null })
 // o para REGALO_HIDROGEL una mica de hidrogel comprada sin otra promo).
 // `lista` es el precio de lista (inventario general) del renglón:
 // - REGALO_HIDROGEL: la mica de hidrogel cuenta solo si se cobra a su precio de lista.
-// - REGALO_CONTADO: los $1,899 se miden con el precio de lista (el asesor puede
-//   hacer descuento); si el teléfono no está en el catálogo, con el precio cobrado.
+// - REGALO_CONTADO: el teléfono debe tener precio de lista de $1,899 o más y
+//   cobrarse a ese precio (con descuento no entra ninguna promoción); si no está
+//   en el catálogo, se mide con el precio cobrado.
 export const telefonoCalificaRegalo = (
   codigo: string,
   p: { tipo_producto?: string; tipo_venta?: string | null; precio_unitario: number; clave?: string | null; promocion?: string | null },
@@ -81,7 +82,9 @@ export const telefonoCalificaRegalo = (
     codigo === REGALO_PAYJOY
       ? esTipoVentaPayjoy(p.tipo_venta)
       : codigo === REGALO_CONTADO
-        ? (p.tipo_venta ?? '').trim().toLowerCase() === 'contado' && (lista ?? p.precio_unitario) >= PRECIO_MIN_REGALO_CONTADO
+        ? (p.tipo_venta ?? '').trim().toLowerCase() === 'contado' && (lista == null
+          ? p.precio_unitario >= PRECIO_MIN_REGALO_CONTADO
+          : lista >= PRECIO_MIN_REGALO_CONTADO && p.precio_unitario + 0.01 >= lista)
         : false
   );
 // Promos que se calculan aparte y no cuentan para 3X2 / 2DA30.
