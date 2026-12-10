@@ -637,7 +637,7 @@ const FormularioVentaMultiple = () => {
       const esDe = esRegaloDe(codigo);
       const regalos = nuevo.filter(esDe).reduce((s, p) => s + p.cantidad, 0);
       if (regalos === 0) return;
-      const telefonos = nuevo.filter((p) => telefonoCalificaRegalo(codigo, p)).reduce((s, p) => s + p.cantidad, 0);
+      const telefonos = nuevo.filter((p) => telefonoCalificaRegalo(codigo, p, listaDe(p))).reduce((s, p) => s + p.cantidad, 0);
       const pagoPermite = pagoPermiteRegaloDe(codigo, metodoPago);
       const permitidos = pagoPermite ? telefonos : 0;
       if (regalos <= permitidos) return;
@@ -648,8 +648,8 @@ const FormularioVentaMultiple = () => {
       }
       const nombre = NOMBRE_REGALO[codigo];
       const queTelefono = codigo === REGALO_PAYJOY ? 'un teléfono PayJoy'
-        : codigo === REGALO_HIDROGEL ? 'una mica de hidrogel comprada (sin otra promoción)'
-        : `un teléfono de Contado de $${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más`;
+        : codigo === REGALO_HIDROGEL ? 'una mica de hidrogel comprada a su precio de lista (sin descuento ni otra promoción)'
+        : `un teléfono de Contado de $${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más cobrado a su precio de lista`;
       avisos.push(
         telefonos === 0 ? `Se quitó el regalo ${nombre}: ya no hay ${queTelefono} en el carrito.`
           : !pagoPermite ? (codigo === REGALO_HIDROGEL ? `Se quitó el regalo ${nombre}: no aplica con pago Dividido.` : `Se quitó el regalo ${nombre}: solo aplica con pago en Efectivo.`)
@@ -673,6 +673,12 @@ const FormularioVentaMultiple = () => {
   };
   const precioInventario = (clave: string): number | null =>
     productos.find((p) => normClave(p.clave) === normClave(clave))?.precio ?? null;
+  // Precio de lista de un renglón (por clave; si no trae clave, por nombre). Lo usan
+  // los regalos: la mica de hidrogel a precio de lista y los $1,899 del teléfono.
+  const listaDe = (p: { clave?: string | null; producto?: string }): number | null =>
+    (p.clave ? precioInventario(p.clave) : null)
+    ?? productos.find((x) => String(x.producto ?? '').trim().toLowerCase() === String(p.producto ?? '').trim().toLowerCase())?.precio
+    ?? null;
   // Diseño nuevo: venta de contado → el precio del teléfono se llena con el
   // precio de lista del inventario (por clave; si no hay clave, por nombre).
   // El asesor lo puede seguir editando. En el diseño actual no hace nada.
@@ -775,7 +781,7 @@ const FormularioVentaMultiple = () => {
     setCarrito([...carrito, { producto, clave: productoClave, cantidad, precio_unitario: precioFinal, id: 0, nombre: '', tipo_producto: 'accesorios', ...(promo ? { promocion: promo } : {}) }]);
     // Regalo por mica de hidrogel: si es una mica de hidrogel sin otra promo, se abre la ventana del regalo.
     if (!promo && promosActivas.some((p) => p.codigo === REGALO_HIDROGEL)
-      && telefonoCalificaRegalo(REGALO_HIDROGEL, { tipo_producto: 'accesorios', clave: productoClave, precio_unitario: precioFinal })
+      && telefonoCalificaRegalo(REGALO_HIDROGEL, { tipo_producto: 'accesorios', clave: productoClave, precio_unitario: precioFinal }, listaDe({ clave: productoClave, producto }))
       && pagoPermiteRegaloDe(REGALO_HIDROGEL, metodoPago)) setDialogRegalo(REGALO_HIDROGEL);
     setProducto('');
     setProductoClave('');
@@ -957,7 +963,7 @@ const FormularioVentaMultiple = () => {
     if (!window.confirm('¿Estás seguro de cancelar esta venta?')) return;
     try {
       await axios.put(`/api/ventas/ventas/${id}/cancelar`, {}, config);
-      alert('Venta cancelada');
+      alert('Venta cancelada. Si ese renglón ganaba un regalo en el mismo ticket, el regalo también se canceló y regresó al inventario.');
       fetchVentas();
       setRefrescoAvance((n) => n + 1);
       if (rol === 'asesor') fetchComisionesHoy();
@@ -1264,7 +1270,8 @@ const FormularioVentaMultiple = () => {
     // pago no es ya Tarjeta o Dividido), se abre la ventana para elegir el regalo.
     const codigoRegalo = REGALOS_ELEGIDOS.find((c) =>
       promosActivas.some((p) => p.codigo === c)
-      && telefonoCalificaRegalo(c, { tipo_producto: 'telefono', tipo_venta: telefonoTipo_venta, precio_unitario: Number(telefonoPrecio) }));
+      && telefonoCalificaRegalo(c, { tipo_producto: 'telefono', tipo_venta: telefonoTipo_venta, precio_unitario: Number(telefonoPrecio) },
+        listaDe({ clave: telefonoClave, producto: `${telefonoMarca} ${telefonoModelo}` })));
     if (codigoRegalo && (metodoPago === '' || metodoPago === 'efectivo')) setDialogRegalo(codigoRegalo);
     setTelefonoMarca(''); setTelefonoModelo(''); setTelefonoClave(''); setTelefonoTipo_venta('');
     setTelefonoPrecio(''); setChip_casado(''); setIntentoTelefono(false); setTelefonoRecarga(''); setTelefonoImei(''); setTelefonoClasificacion('');
@@ -2181,7 +2188,7 @@ const FormularioVentaMultiple = () => {
       const inv = productos.find((p) => normClave(p.clave) === normClave(c));
       return { clave: normClave(c), producto: inv?.producto || normClave(c), precio: Number(inv?.precio ?? 0) };
     });
-    const telefonos = carrito.filter((p) => telefonoCalificaRegalo(codigo, p)).reduce((s, p) => s + p.cantidad, 0);
+    const telefonos = carrito.filter((p) => telefonoCalificaRegalo(codigo, p, listaDe(p))).reduce((s, p) => s + p.cantidad, 0);
     const regalos = carrito.filter(esRegaloDe(codigo)).reduce((s, p) => s + p.cantidad, 0);
     return { codigo, promo, opciones, telefonos, regalos,
       falta: !!promo && opciones.length > 0 && pagoPermiteRegaloDe(codigo, metodoPago) && telefonos > regalos };
@@ -2193,13 +2200,15 @@ const FormularioVentaMultiple = () => {
   const clavesMicaParaTope = new Set((promoMicaParaTope?.claves ?? []).map(normClave));
   const telContadoConAlgunRegalo = carrito
     .filter((p) => p.tipo_producto === 'telefono' && p.tipo_venta === 'Contado'
-      && ((!!regaloContadoBase.promo && p.precio_unitario >= PRECIO_MIN_REGALO_CONTADO)
+      && ((!!regaloContadoBase.promo && telefonoCalificaRegalo(REGALO_CONTADO, p, listaDe(p)))
         || (!!promoMicaParaTope && clavesMicaParaTope.has(normClave(p.clave)))))
     .reduce((s, p) => s + p.cantidad, 0);
   const micasGratisYa = carrito.filter(esMicaGratis).reduce((s, p) => s + p.cantidad, 0);
   const quedaRegaloContado = micasGratisYa + regaloContadoBase.regalos < telContadoConAlgunRegalo;
   const regaloContado = { ...regaloContadoBase, falta: regaloContadoBase.falta && quedaRegaloContado };
   const regaloHidrogel = infoRegalo(REGALO_HIDROGEL);
+  // Precio de lista del teléfono que se está capturando (para el aviso de la promo de Contado).
+  const listaTelefonoForm = listaDe({ clave: telefonoClave, producto: `${telefonoMarca} ${telefonoModelo}` });
   const regalosConTelefono = [regaloPayjoy, regaloContado, regaloHidrogel];
   const regaloAbierto = regalosConTelefono.find((r) => r.codigo === dialogRegalo && r.falta) ?? null;
   const agregarRegalo = (codigo: string, op: { clave: string; producto: string; precio: number }) => {
@@ -2512,9 +2521,15 @@ const FormularioVentaMultiple = () => {
                 InputProps={{ startAdornment: <InputAdornment position="start"><Box component="span" sx={{ fontSize: 17, fontWeight: 800, color: NAVY }}>$</Box></InputAdornment> }}
                 sx={{ '& .MuiOutlinedInput-input': { fontSize: 17, fontWeight: 800 } }} />
               {regaloContado.promo && regaloContado.opciones.length > 0 && telefonoTipo_venta === 'Contado'
-                && Number(telefonoPrecio) >= PRECIO_MIN_REGALO_CONTADO && aviso(
+                && telefonoCalificaRegalo(REGALO_CONTADO, { tipo_producto: 'telefono', tipo_venta: telefonoTipo_venta, precio_unitario: Number(telefonoPrecio) }, listaTelefonoForm) && aviso(
                 <>🎁 <b>Promoción de Contado:</b> teléfono de ${PRECIO_MIN_REGALO_CONTADO.toLocaleString('es-MX')} o más pagado en Efectivo se lleva de regalo {regaloContado.opciones.map((o) => o.producto.toLowerCase()).join(' o ')}. Al agregar el teléfono eliges cuál.</>,
                 'aviso-promo-contado',
+              )}
+              {regaloContado.promo && telefonoTipo_venta === 'Contado' && listaTelefonoForm != null
+                && listaTelefonoForm >= PRECIO_MIN_REGALO_CONTADO && Number(telefonoPrecio) > 0
+                && Number(telefonoPrecio) + 0.01 < listaTelefonoForm && aviso(
+                <>Con descuento no entra la promoción de Contado: el regalo solo va con el precio de lista (${fmt(listaTelefonoForm)}).</>,
+                'aviso-promo-contado-descuento',
               )}
               {telefonoClasifNumero}
               <Button fullWidth onClick={agregarTelefonoAlCarrito} disabled={!puedeAgregarTelefono}
