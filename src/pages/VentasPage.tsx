@@ -27,7 +27,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PLANES_CASCADA } from '../data/planesCascada';
 import { usaDisenoNuevo } from '../data/modulosDisenoNuevo';
 import { imprimirTicket } from '../utils/imprimirTicket';
-import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, telefonoCalificaRegalo } from '../utils/promosBuenFin';
+import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, esRegaloElegido, telefonoCalificaRegalo } from '../utils/promosBuenFin';
 import { calcComision } from '../utils/calcComision';
 import RecibosPanel from '../components/RecibosPanel';
 import AvanceMetaDia from '../components/AvanceMetaDia';
@@ -682,6 +682,9 @@ const FormularioVentaMultiple = () => {
   };
   const promoProductoActual = producto ? promoParaProducto(productoClave) : null;
   const carritoConPromo = carrito.some((p) => !!p.promocion);
+  // Con un regalo en el carrito (regalo PayJoy, de Contado o mica gratis) el
+  // pago queda en Efectivo; para cobrar con tarjeta hay que quitar el regalo.
+  const carritoConRegalo = carrito.some((p) => esRegaloElegido(p) || esMicaGratis(p));
   const vistaPromo = calcularPromos(carrito);
   // Sugerencia Buen Fin: un accesorio "califica" para 3X2/2DA30 si cuesta
   // ≤ $1,000 (misma regla de calcularPromos: las piezas caras no pueden ser
@@ -2193,6 +2196,8 @@ const FormularioVentaMultiple = () => {
   const agregarRegalo = (codigo: string, op: { clave: string; producto: string; precio: number }) => {
     setAvisoRegalo(null);
     setDialogRegalo(null);
+    // El regalo es solo en Efectivo: al elegirlo, el pago queda en Efectivo.
+    setMetodoPago('efectivo'); setMontoDividido({ efectivo: '', tarjeta: '' });
     setCarrito((prev) => [...prev, {
       id: 0, nombre: '', clave: op.clave,
       producto: op.producto,
@@ -2630,14 +2635,18 @@ const FormularioVentaMultiple = () => {
                       { v: 'tarjeta',  t: 'Tarjeta' },
                       { v: 'dividido', t: 'Dividido' },
                     ] as const).map((m) => (
-                      <Button key={m.v} disabled={m.v === 'dividido' && carritoConPromo}
+                      <Button key={m.v} disabled={(m.v === 'dividido' && carritoConPromo) || (m.v !== 'efectivo' && carritoConRegalo)}
                         onClick={() => { setMetodoPago(m.v); setMontoDividido({ efectivo: '', tarjeta: '' }); }}
                         sx={botonSegmento(metodoPago === m.v)}>
                         {m.t}
                       </Button>
                     ))}
                   </Box>
-                  {carritoConPromo && (
+                  {carritoConRegalo ? (
+                    <Typography sx={{ fontSize: 12, color: GRIS_ETIQUETA, mt: 0.75 }}>
+                      Con regalo, el pago es en Efectivo. Si el cliente quiere pagar con tarjeta, primero quita el regalo del carrito.
+                    </Typography>
+                  ) : carritoConPromo && (
                     <Typography sx={{ fontSize: 12, color: GRIS_ETIQUETA, mt: 0.75 }}>Dividido no aplica con promociones.</Typography>
                   )}
                 </Box>
@@ -2902,7 +2911,7 @@ const FormularioVentaMultiple = () => {
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary">
-          Pregúntale al cliente cuál prefiere. Va en $0 en el ticket, se descuenta de tu inventario y solo aplica con pago en Efectivo.
+          Primero confirma con el cliente que paga en <b>Efectivo</b>: el regalo solo aplica así y, al elegirlo, el pago queda en Efectivo. Luego pregúntale cuál prefiere. Va en $0 en el ticket y se descuenta de tu inventario.
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, mt: 2 }}>
           {(regaloAbierto?.opciones ?? []).map((op) => (
@@ -2915,7 +2924,7 @@ const FormularioVentaMultiple = () => {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={() => setDialogRegalo(null)} sx={{ color: '#475569', fontWeight: 700, textTransform: 'none' }}>
-          Ahora no
+          Paga con tarjeta o dividido, sin regalo
         </Button>
       </DialogActions>
     </Dialog>
