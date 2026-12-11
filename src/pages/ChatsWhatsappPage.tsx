@@ -22,6 +22,8 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import SendIcon from "@mui/icons-material/Send";
+import AttachFileIcon from "@mui/icons-material/AttachFile";
+import CloseIcon from "@mui/icons-material/Close";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
@@ -161,6 +163,11 @@ const chipEstado = (c: { estado: string; datos_completos: boolean }) => {
   return <Chip size="small" icon={<SmartToyIcon />} label="Bot" sx={{ bgcolor: "#E3F2FD" }} />;
 };
 
+const FOTO_MAX_MB = 20;
+const PIE_MAXIMO = 1024;
+const TEXTO_SOLO_FOTO = "📷 Foto";
+const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"];
+
 // Imagen de WhatsApp (INE, etc.): se pide con el token y se muestra como blob
 const ImagenWhatsapp: React.FC<{ mediaId: string }> = ({ mediaId }) => {
   const [url, setUrl] = useState<string | null>(null);
@@ -187,7 +194,7 @@ const ImagenWhatsapp: React.FC<{ mediaId: string }> = ({ mediaId }) => {
   if (!url) return <CircularProgress size={18} />;
   return (
     <a href={url} target="_blank" rel="noreferrer">
-      <Box component="img" src={url} alt="Foto del cliente" sx={{ maxWidth: 240, maxHeight: 240, borderRadius: 1, display: "block", mb: 0.5 }} />
+      <Box component="img" src={url} alt="Foto" sx={{ maxWidth: 240, maxHeight: 240, borderRadius: 1, display: "block", mb: 0.5 }} />
     </a>
   );
 };
@@ -203,6 +210,8 @@ const ChatsWhatsappPage: React.FC = () => {
   const [detalle, setDetalle] = useState<DetalleApi | null>(null);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
+  const fotoRef = useRef<HTMLInputElement | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "success" | "error"; texto: string } | null>(null);
   const [config, setConfig] = useState<ConfigApi | null>(null);
   const [borrador, setBorrador] = useState<Record<string, string>>({});
@@ -348,8 +357,61 @@ const ChatsWhatsappPage: React.FC = () => {
     document.title = "ATO";
   }, []);
 
+  const quitarFoto = useCallback(() => {
+    setFoto((f) => {
+      if (f) URL.revokeObjectURL(f.vista);
+      return null;
+    });
+    if (fotoRef.current) fotoRef.current.value = "";
+  }, []);
+
+  // Al cambiar de chat se quita la foto que estaba lista
+  useEffect(() => {
+    quitarFoto();
+  }, [abierto, quitarFoto]);
+
+  const elegirFoto = (archivo: File | null | undefined) => {
+    if (!archivo) return;
+    if (!TIPOS_FOTO.includes(archivo.type)) {
+      setAviso({ tipo: "error", texto: "Solo se pueden mandar fotos JPG, PNG o WEBP" });
+      return;
+    }
+    if (archivo.size > FOTO_MAX_MB * 1024 * 1024) {
+      setAviso({ tipo: "error", texto: `La foto pesa más de ${FOTO_MAX_MB} MB` });
+      return;
+    }
+    setFoto((f) => {
+      if (f) URL.revokeObjectURL(f.vista);
+      return { archivo, vista: URL.createObjectURL(archivo) };
+    });
+  };
+
   const enviar = async () => {
-    if (!detalle || !texto.trim()) return;
+    if (!detalle) return;
+    if (foto) {
+      if (texto.trim().length > PIE_MAXIMO) {
+        setAviso({ tipo: "error", texto: `El texto de la foto es muy largo (máximo ${PIE_MAXIMO} caracteres)` });
+        return;
+      }
+      setEnviando(true);
+      try {
+        const datos = new FormData();
+        datos.append("foto", foto.archivo);
+        datos.append("texto", texto.trim());
+        await axios.post(`${API}/conversaciones/${detalle.id}/imagen`, datos, { headers: authH() });
+        setTexto("");
+        quitarFoto();
+        await cargarDetalle(detalle.id);
+        cargarLista();
+      } catch (e) {
+        setAviso({ tipo: "error", texto: mensajeError(e, "No se pudo enviar la foto") });
+        cargarDetalle(detalle.id);
+      } finally {
+        setEnviando(false);
+      }
+      return;
+    }
+    if (!texto.trim()) return;
     setEnviando(true);
     try {
       await axios.post(`${API}/conversaciones/${detalle.id}/responder`, { texto }, { headers: authH() });
@@ -607,7 +669,9 @@ const ChatsWhatsappPage: React.FC = () => {
                   </Typography>
                 )}
                 {m.media_id && m.tipo === "image" && <ImagenWhatsapp mediaId={m.media_id} />}
-                <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.texto}</Typography>
+                {!(mio && m.media_id && m.texto === TEXTO_SOLO_FOTO) && (
+                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.texto}</Typography>
+                )}
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "right" }}>
                   {momento(m.fecha)}
                   {mio && !fallo && m.estado_envio === "read" ? " ✓✓" : mio && !fallo ? " ✓" : ""}
@@ -622,17 +686,57 @@ const ChatsWhatsappPage: React.FC = () => {
         <div ref={finRef} />
       </Box>
 
-      <Box sx={{ p: 1, display: "flex", gap: 1, alignItems: "flex-end", borderTop: "1px solid #eee" }}>
+      {foto && detalle.ventana_abierta && (
+        <Box sx={{ px: 1, pt: 1, display: "flex", alignItems: "center", gap: 1, borderTop: "1px solid #eee", bgcolor: "#FAFAFA" }}>
+          <Box component="img" src={foto.vista} alt="Foto por mandar" sx={{ width: 64, height: 64, objectFit: "cover", borderRadius: 1, border: "1px solid #ddd" }} />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="body2" noWrap>{foto.archivo.name || "Foto"}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              Lista para mandar. Si escribes algo, va abajo de la foto.
+            </Typography>
+          </Box>
+          <Tooltip title="Quitar foto">
+            <span>
+              <IconButton size="small" onClick={quitarFoto} disabled={enviando}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Box>
+      )}
+
+      <Box sx={{ p: 1, display: "flex", gap: 1, alignItems: "flex-end", borderTop: foto ? "none" : "1px solid #eee" }}>
         {detalle.ventana_abierta ? (
           <>
+            <input
+              ref={fotoRef}
+              type="file"
+              accept={TIPOS_FOTO.join(",")}
+              hidden
+              onChange={(e) => elegirFoto(e.target.files?.[0])}
+            />
+            <Tooltip title="Adjuntar foto">
+              <span>
+                <IconButton onClick={() => fotoRef.current?.click()} disabled={enviando}>
+                  <AttachFileIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
             <TextField
               fullWidth
               multiline
               maxRows={5}
               size="small"
-              placeholder="Escribe tu mensaje al cliente…"
+              placeholder={foto ? "Texto para la foto (opcional)…" : "Escribe tu mensaje al cliente…"}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
+              onPaste={(e) => {
+                const item = Array.from(e.clipboardData?.items || []).find((i) => i.kind === "file" && i.type.startsWith("image/"));
+                if (item) {
+                  e.preventDefault();
+                  elegirFoto(item.getAsFile());
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -640,7 +744,7 @@ const ChatsWhatsappPage: React.FC = () => {
                 }
               }}
             />
-            <IconButton color="primary" disabled={enviando || !texto.trim()} onClick={enviar}>
+            <IconButton color="primary" disabled={enviando || (!foto && !texto.trim())} onClick={enviar}>
               {enviando ? <CircularProgress size={22} /> : <SendIcon />}
             </IconButton>
           </>
