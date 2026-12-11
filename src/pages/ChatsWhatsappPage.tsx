@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Badge,
   Box,
   Button,
@@ -9,6 +10,7 @@ import {
   Container,
   Divider,
   IconButton,
+  MenuItem,
   Paper,
   Snackbar,
   Switch,
@@ -26,6 +28,7 @@ import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
+import PersonIcon from "@mui/icons-material/Person";
 import axios from "axios";
 import { authH } from "../components/MisDatosPerfil";
 import { mensajeError } from "../components/MisSolicitudesVacaciones";
@@ -51,6 +54,9 @@ interface ConvApi {
   no_leidos: number;
   motivo: string | null;
   atendido_por: string | null;
+  asignado_a: string | null;
+  seguimiento: string | null;
+  seguimiento_nota: string | null;
   ultimo_at: string | null;
   ultimo_texto: string;
   ultimo_autor: string | null;
@@ -75,6 +81,11 @@ interface DetalleApi {
   datos: Record<string, unknown>;
   datos_completos: boolean;
   atendido_por: string | null;
+  asignado_a: string | null;
+  seguimiento: string | null;
+  seguimiento_nota: string | null;
+  seguimiento_por: string | null;
+  seguimiento_at: string | null;
   ventana_abierta: boolean;
   mensajes: MensajeApi[];
 }
@@ -87,6 +98,22 @@ const FILTROS = [
   { valor: "cerrado", etiqueta: "Cerrados" },
   { valor: "todos", etiqueta: "Todos" },
 ];
+
+// Seguimiento del trámite. El servidor manda la lista; esta es la misma por si tarda.
+const SEGUIMIENTOS_BASE = [
+  { valor: "revisando", etiqueta: "Revisando" },
+  { valor: "pendiente", etiqueta: "Pendiente" },
+  { valor: "cotizando", etiqueta: "Haciendo cotización" },
+  { valor: "rechazado_buro", etiqueta: "Rechazado por buró" },
+  { valor: "cancelado", etiqueta: "Cancelado" },
+];
+const COLOR_SEGUIMIENTO: Record<string, { bg: string; fg: string }> = {
+  revisando: { bg: "#E3F2FD", fg: "#0D47A1" },
+  pendiente: { bg: "#FFF3E0", fg: "#E65100" },
+  cotizando: { bg: "#EDE7F6", fg: "#4527A0" },
+  rechazado_buro: { bg: "#FFEBEE", fg: "#B71C1C" },
+  cancelado: { bg: "#ECEFF1", fg: "#455A64" },
+};
 
 const MOTIVOS: Record<string, string> = {
   datos_completos: "Datos completos: hacer cotización",
@@ -180,6 +207,11 @@ const ChatsWhatsappPage: React.FC = () => {
   const [config, setConfig] = useState<ConfigApi | null>(null);
   const [borrador, setBorrador] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState<string | null>(null);
+  const [filtroSeg, setFiltroSeg] = useState("todos");
+  const [seguimientos, setSeguimientos] = useState(SEGUIMIENTOS_BASE);
+  const [nombresUsados, setNombresUsados] = useState<string[]>([]);
+  const [seg, setSeg] = useState({ asignado_a: "", seguimiento: "", nota: "" });
+  const [guardandoSeg, setGuardandoSeg] = useState(false);
   const finRef = useRef<HTMLDivElement | null>(null);
   const pendientesAntes = useRef<number | null>(null);
 
@@ -188,6 +220,7 @@ const ChatsWhatsappPage: React.FC = () => {
     try {
       const params: Record<string, string> = { filtro };
       if (buscar.trim()) params.q = buscar.trim();
+      if (filtroSeg !== "todos") params.seguimiento = filtroSeg;
       const r = await axios.get<ConvApi[]>(`${API}/conversaciones`, { headers: authH(), params });
       setLista(r.data);
     } catch (e) {
@@ -195,7 +228,7 @@ const ChatsWhatsappPage: React.FC = () => {
     } finally {
       setCargandoLista(false);
     }
-  }, [filtro, buscar]);
+  }, [filtro, buscar, filtroSeg]);
 
   // Sonido + título cuando llega un cliente nuevo para el asesor
   const revisarPendientes = useCallback(async () => {
@@ -229,7 +262,14 @@ const ChatsWhatsappPage: React.FC = () => {
     try {
       const r = await axios.get<DetalleApi>(`${API}/conversaciones/${id}`, { headers: authH() });
       setDetalle((antes) => {
-        if (antes && antes.id === r.data.id && antes.mensajes.length === r.data.mensajes.length && antes.estado === r.data.estado) return antes;
+        if (
+          antes &&
+          antes.id === r.data.id &&
+          antes.mensajes.length === r.data.mensajes.length &&
+          antes.estado === r.data.estado &&
+          antes.seguimiento_at === r.data.seguimiento_at
+        )
+          return antes;
         return r.data;
       });
     } catch (e) {
@@ -273,6 +313,29 @@ const ChatsWhatsappPage: React.FC = () => {
     return () => window.clearInterval(id);
   }, [abierto, cargarDetalle]);
 
+  const cargarSeguimientos = useCallback(async () => {
+    try {
+      const r = await axios.get<{ estados: typeof SEGUIMIENTOS_BASE; nombres: string[] }>(`${API}/seguimientos`, { headers: authH() });
+      if (r.data.estados?.length) setSeguimientos(r.data.estados);
+      setNombresUsados(r.data.nombres || []);
+    } catch {
+      /* se usa la lista base */
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarSeguimientos();
+  }, [cargarSeguimientos]);
+
+  // Al abrir otro chat (o si alguien más lo cambió) se llena el formulario con lo guardado
+  useEffect(() => {
+    setSeg({
+      asignado_a: detalle?.asignado_a || "",
+      seguimiento: detalle?.seguimiento || "",
+      nota: detalle?.seguimiento_nota || "",
+    });
+  }, [detalle?.id, detalle?.seguimiento_at]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [detalle?.mensajes.length, detalle?.id]);
@@ -314,6 +377,42 @@ const ChatsWhatsappPage: React.FC = () => {
     }
   };
 
+  const guardarSeguimiento = async () => {
+    if (!detalle) return;
+    setGuardandoSeg(true);
+    try {
+      await axios.put(
+        `${API}/conversaciones/${detalle.id}/seguimiento`,
+        { asignado_a: seg.asignado_a, seguimiento: seg.seguimiento, nota: seg.nota },
+        { headers: authH() },
+      );
+      setAviso({ tipo: "success", texto: "Seguimiento guardado" });
+      await cargarDetalle(detalle.id);
+      cargarLista();
+      cargarSeguimientos();
+    } catch (e) {
+      setAviso({ tipo: "error", texto: mensajeError(e, "No se pudo guardar el seguimiento") });
+    } finally {
+      setGuardandoSeg(false);
+    }
+  };
+
+  const etiquetaSeg = (v: string | null) => seguimientos.find((s) => s.valor === v)?.etiqueta || v || "";
+  const chipSeguimiento = (v: string | null) =>
+    v ? (
+      <Chip
+        size="small"
+        label={etiquetaSeg(v)}
+        sx={{ bgcolor: COLOR_SEGUIMIENTO[v]?.bg, color: COLOR_SEGUIMIENTO[v]?.fg, fontWeight: 700 }}
+      />
+    ) : null;
+
+  const segCambiado =
+    !!detalle &&
+    (seg.asignado_a.trim() !== (detalle.asignado_a || "") ||
+      seg.seguimiento !== (detalle.seguimiento || "") ||
+      seg.nota.trim() !== (detalle.seguimiento_nota || ""));
+
   const guardarConfig = async (clave: string, valor: string) => {
     setGuardando(clave);
     try {
@@ -343,10 +442,19 @@ const ChatsWhatsappPage: React.FC = () => {
         ))}
       </Box>
       <Box sx={{ px: 1, pb: 1, display: "flex", gap: 1 }}>
-        <TextField size="small" fullWidth placeholder="Buscar nombre o teléfono" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <TextField size="small" fullWidth placeholder="Buscar nombre, teléfono o quién atiende" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
         <Tooltip title="Actualizar">
           <IconButton onClick={() => cargarLista()}><RefreshIcon /></IconButton>
         </Tooltip>
+      </Box>
+      <Box sx={{ px: 1, pb: 1 }}>
+        <TextField select size="small" fullWidth label="Seguimiento" value={filtroSeg} onChange={(e) => setFiltroSeg(e.target.value)}>
+          <MenuItem value="todos">Todos</MenuItem>
+          {seguimientos.map((s) => (
+            <MenuItem key={s.valor} value={s.valor}>{s.etiqueta}</MenuItem>
+          ))}
+          <MenuItem value="sin">Sin seguimiento</MenuItem>
+        </TextField>
       </Box>
       <Divider />
       <Box sx={{ flex: 1, overflowY: "auto" }}>
@@ -384,7 +492,14 @@ const ChatsWhatsappPage: React.FC = () => {
               {c.estado === "asesor" && c.motivo && c.motivo !== "datos_completos" && (
                 <Chip size="small" label={MOTIVOS[c.motivo] || c.motivo} variant="outlined" />
               )}
+              {chipSeguimiento(c.seguimiento)}
+              {c.asignado_a && <Chip size="small" icon={<PersonIcon />} label={c.asignado_a} variant="outlined" />}
             </Box>
+            {c.seguimiento_nota && (
+              <Typography variant="caption" color="text.secondary" noWrap component="div" sx={{ mt: 0.25, fontStyle: "italic" }}>
+                📝 {c.seguimiento_nota}
+              </Typography>
+            )}
           </Box>
         ))}
       </Box>
@@ -403,8 +518,9 @@ const ChatsWhatsappPage: React.FC = () => {
         )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography fontWeight={700} noWrap>{detalle.nombre || telefono(detalle.wa_id)}</Typography>
-          <Typography variant="caption">{telefono(detalle.wa_id)} · Paso {detalle.paso}{detalle.atendido_por ? ` · Atiende ${detalle.atendido_por}` : ""}</Typography>
+          <Typography variant="caption">{telefono(detalle.wa_id)} · Paso {detalle.paso}{detalle.asignado_a ? ` · Atiende ${detalle.asignado_a}` : detalle.atendido_por ? ` · Contestó ${detalle.atendido_por}` : ""}</Typography>
         </Box>
+        {chipSeguimiento(detalle.seguimiento)}
         {chipEstado(detalle)}
       </Box>
 
@@ -417,6 +533,44 @@ const ChatsWhatsappPage: React.FC = () => {
         )}
         {detalle.estado !== "cerrado" && (
           <Button size="small" variant="outlined" color="inherit" startIcon={<DoneAllIcon />} onClick={() => cambiarEstado("cerrado")}>Cerrar</Button>
+        )}
+      </Box>
+
+      <Box sx={{ px: 1.5, py: 1, borderBottom: "1px solid #eee", bgcolor: "#FFFDF5" }}>
+        <Typography variant="caption" fontWeight={700} color="text.secondary">SEGUIMIENTO</Typography>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "180px 200px 1fr auto" }, gap: 1, mt: 0.5, alignItems: "start" }}>
+          <Autocomplete
+            freeSolo
+            size="small"
+            options={nombresUsados}
+            inputValue={seg.asignado_a}
+            onInputChange={(_, v) => setSeg((s) => ({ ...s, asignado_a: v }))}
+            renderInput={(p) => <TextField {...p} label="Quién lo atiende" inputProps={{ ...p.inputProps, maxLength: 40 }} />}
+          />
+          <TextField select size="small" label="Estado" value={seg.seguimiento} onChange={(e) => setSeg((s) => ({ ...s, seguimiento: e.target.value }))}>
+            <MenuItem value=""><em>Sin estado</em></MenuItem>
+            {seguimientos.map((s) => (
+              <MenuItem key={s.valor} value={s.valor}>{s.etiqueta}</MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            size="small"
+            label="Nota (por qué)"
+            placeholder="Ej. no pasó buró, espera su cotización…"
+            value={seg.nota}
+            onChange={(e) => setSeg((s) => ({ ...s, nota: e.target.value }))}
+            inputProps={{ maxLength: 500 }}
+            multiline
+            maxRows={3}
+          />
+          <Button variant="contained" size="small" sx={{ height: 40 }} disabled={!segCambiado || guardandoSeg} onClick={guardarSeguimiento}>
+            {guardandoSeg ? "Guardando…" : "Guardar"}
+          </Button>
+        </Box>
+        {detalle.seguimiento_at && (
+          <Typography variant="caption" color="text.secondary">
+            Último cambio: {momento(detalle.seguimiento_at)}{detalle.seguimiento_por ? ` por ${detalle.seguimiento_por}` : ""}
+          </Typography>
         )}
       </Box>
 
