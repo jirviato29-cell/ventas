@@ -31,6 +31,8 @@ import DoneAllIcon from "@mui/icons-material/DoneAll";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import PersonIcon from "@mui/icons-material/Person";
+import ArchiveIcon from "@mui/icons-material/Archive";
+import UnarchiveIcon from "@mui/icons-material/Unarchive";
 import axios from "axios";
 import { authH } from "../components/MisDatosPerfil";
 import { mensajeError } from "../components/MisSolicitudesVacaciones";
@@ -63,6 +65,8 @@ interface ConvApi {
   ultimo_texto: string;
   ultimo_autor: string | null;
   ventana_abierta: boolean;
+  archivado: boolean;
+  archivado_at: string | null;
 }
 interface MensajeApi {
   id: number;
@@ -99,7 +103,10 @@ const FILTROS = [
   { valor: "completos", etiqueta: "Datos completos" },
   { valor: "cerrado", etiqueta: "Cerrados" },
   { valor: "todos", etiqueta: "Todos" },
+  { valor: "archivados", etiqueta: "Archivados" },
 ];
+// El servidor no filtra archivados: se piden todos y se separan aquí
+const FILTRO_ARCHIVADOS = "archivados";
 
 // Seguimiento del trámite. El servidor manda la lista; esta es la misma por si tarda.
 const SEGUIMIENTOS_BASE = [
@@ -221,17 +228,20 @@ const ChatsWhatsappPage: React.FC = () => {
   const [nombresUsados, setNombresUsados] = useState<string[]>([]);
   const [seg, setSeg] = useState({ asignado_a: "", seguimiento: "", nota: "" });
   const [guardandoSeg, setGuardandoSeg] = useState(false);
+  const [archivando, setArchivando] = useState(false);
   const finRef = useRef<HTMLDivElement | null>(null);
   const pendientesAntes = useRef<number | null>(null);
 
   // ── Lista ──
   const cargarLista = useCallback(async () => {
     try {
-      const params: Record<string, string> = { filtro };
+      const verArchivados = filtro === FILTRO_ARCHIVADOS;
+      const params: Record<string, string> = { filtro: verArchivados ? "todos" : filtro };
       if (buscar.trim()) params.q = buscar.trim();
       if (filtroSeg !== "todos") params.seguimiento = filtroSeg;
       const r = await axios.get<ConvApi[]>(`${API}/conversaciones`, { headers: authH(), params });
-      setLista(r.data);
+      // "Archivados" muestra solo archivados; los demás filtros (incluido Todos) los ocultan
+      setLista(r.data.filter((c) => !!c.archivado === verArchivados));
     } catch (e) {
       setAviso({ tipo: "error", texto: mensajeError(e, "No se pudieron cargar los chats") });
     } finally {
@@ -439,6 +449,30 @@ const ChatsWhatsappPage: React.FC = () => {
     }
   };
 
+  // El detalle no trae "archivado": se toma de la lista (el chat abierto siempre viene de ella)
+  const abiertoArchivado = !!lista.find((c) => c.id === detalle?.id)?.archivado;
+
+  const archivar = async (archivarlo: boolean) => {
+    if (!detalle) return;
+    setArchivando(true);
+    try {
+      await axios.post(`${API}/conversaciones/${detalle.id}/${archivarlo ? "archivar" : "desarchivar"}`, {}, { headers: authH() });
+      if (archivarlo) {
+        // Se quita de la lista y se cierra el chat abierto
+        setLista((l) => l.filter((c) => c.id !== detalle.id));
+        setAbierto(null);
+        setAviso({ tipo: "success", texto: "Chat archivado. Si el cliente vuelve a escribir, sale del archivo solo." });
+      } else {
+        setAviso({ tipo: "success", texto: "Chat desarchivado" });
+      }
+      cargarLista();
+    } catch (e) {
+      setAviso({ tipo: "error", texto: mensajeError(e, archivarlo ? "No se pudo archivar" : "No se pudo desarchivar") });
+    } finally {
+      setArchivando(false);
+    }
+  };
+
   const guardarSeguimiento = async () => {
     if (!detalle) return;
     setGuardandoSeg(true);
@@ -549,6 +583,7 @@ const ChatsWhatsappPage: React.FC = () => {
               {c.no_leidos > 0 && <Badge badgeContent={c.no_leidos} color="success" sx={{ mr: 1 }} />}
             </Box>
             <Box sx={{ display: "flex", gap: 0.5, mt: 0.5, flexWrap: "wrap" }}>
+              {c.archivado && <Chip size="small" label="Archivado" sx={{ bgcolor: "#E0E0E0", color: "#616161", fontWeight: 700 }} />}
               {chipEstado(c)}
               {c.datos_completos && <Chip size="small" label="✅ Datos completos" sx={{ bgcolor: "#E8F5E9" }} />}
               {c.estado === "asesor" && c.motivo && c.motivo !== "datos_completos" && (
@@ -595,6 +630,11 @@ const ChatsWhatsappPage: React.FC = () => {
         )}
         {detalle.estado !== "cerrado" && (
           <Button size="small" variant="outlined" color="inherit" startIcon={<DoneAllIcon />} onClick={() => cambiarEstado("cerrado")}>Cerrar</Button>
+        )}
+        {abiertoArchivado ? (
+          <Button size="small" variant="outlined" color="inherit" startIcon={<UnarchiveIcon />} disabled={archivando} onClick={() => archivar(false)}>Desarchivar</Button>
+        ) : (
+          <Button size="small" variant="outlined" color="inherit" startIcon={<ArchiveIcon />} disabled={archivando} onClick={() => archivar(true)}>Archivar</Button>
         )}
       </Box>
 
