@@ -7,6 +7,7 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Collapse,
   Container,
   Divider,
   IconButton,
@@ -32,6 +33,10 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import PersonIcon from "@mui/icons-material/Person";
 import ArchiveIcon from "@mui/icons-material/Archive";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
+import ContactPageIcon from "@mui/icons-material/ContactPage";
 import UnarchiveIcon from "@mui/icons-material/Unarchive";
 import axios from "axios";
 import { authH } from "../components/MisDatosPerfil";
@@ -229,6 +234,8 @@ const ChatsWhatsappPage: React.FC = () => {
   const [seg, setSeg] = useState({ asignado_a: "", seguimiento: "", nota: "" });
   const [guardandoSeg, setGuardandoSeg] = useState(false);
   const [archivando, setArchivando] = useState(false);
+  // En celular, Seguimiento y Ficha van plegados para que la conversación se vea completa
+  const [panelMovil, setPanelMovil] = useState<"seg" | "ficha" | null>(null);
   const finRef = useRef<HTMLDivElement | null>(null);
   const pendientesAntes = useRef<number | null>(null);
 
@@ -354,6 +361,10 @@ const ChatsWhatsappPage: React.FC = () => {
       nota: detalle?.seguimiento_nota || "",
     });
   }, [detalle?.id, detalle?.seguimiento_at]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setPanelMovil(null);
+  }, [abierto]);
 
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -607,6 +618,57 @@ const ChatsWhatsappPage: React.FC = () => {
     ? Object.entries(detalle.datos).filter(([k, v]) => k !== "motivo_asesor" && v !== null && v !== "")
     : [];
 
+  const panelSeguimiento = detalle ? (
+    <Box sx={{ px: 1.5, py: 1, borderBottom: "1px solid #eee", bgcolor: "#FFFDF5" }}>
+      <Typography variant="caption" fontWeight={700} color="text.secondary">SEGUIMIENTO</Typography>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "180px 200px 1fr auto" }, gap: 1, mt: 0.5, alignItems: "start" }}>
+        <Autocomplete
+          freeSolo
+          size="small"
+          options={nombresUsados}
+          inputValue={seg.asignado_a}
+          onInputChange={(_, v) => setSeg((s) => ({ ...s, asignado_a: v }))}
+          renderInput={(p) => <TextField {...p} label="Quién lo atiende" inputProps={{ ...p.inputProps, maxLength: 40 }} />}
+        />
+        <TextField select size="small" label="Estado" value={seg.seguimiento} onChange={(e) => setSeg((s) => ({ ...s, seguimiento: e.target.value }))}>
+          <MenuItem value=""><em>Sin estado</em></MenuItem>
+          {seguimientos.map((s) => (
+            <MenuItem key={s.valor} value={s.valor}>{s.etiqueta}</MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          size="small"
+          label="Nota (por qué)"
+          placeholder="Ej. no pasó buró, espera su cotización…"
+          value={seg.nota}
+          onChange={(e) => setSeg((s) => ({ ...s, nota: e.target.value }))}
+          inputProps={{ maxLength: 500 }}
+          multiline
+          maxRows={3}
+        />
+        <Button variant="contained" size="small" sx={{ height: 40 }} disabled={!segCambiado || guardandoSeg} onClick={guardarSeguimiento}>
+          {guardandoSeg ? "Guardando…" : "Guardar"}
+        </Button>
+      </Box>
+      {detalle.seguimiento_at && (
+        <Typography variant="caption" color="text.secondary">
+          Último cambio: {momento(detalle.seguimiento_at)}{detalle.seguimiento_por ? ` por ${detalle.seguimiento_por}` : ""}
+        </Typography>
+      )}
+    </Box>
+  ) : null;
+
+  const panelFicha = (
+    <Box sx={{ px: 1.5, py: 1, bgcolor: "#FAFAFA", borderBottom: "1px solid #eee" }}>
+      <Typography variant="caption" fontWeight={700} color="text.secondary">FICHA DEL CLIENTE</Typography>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 2 }}>
+        {datosCliente.map(([k, v]) => (
+          <Typography key={k} variant="body2"><b>{ETIQUETAS_DATOS[k] || k}:</b> {String(v)}</Typography>
+        ))}
+      </Box>
+    </Box>
+  );
+
   const vistaChat = detalle ? (
     <Paper variant="outlined" sx={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <Box sx={{ p: 1.25, bgcolor: VERDE, color: "#fff", display: "flex", alignItems: "center", gap: 1 }}>
@@ -621,7 +683,7 @@ const ChatsWhatsappPage: React.FC = () => {
         {chipEstado(detalle)}
       </Box>
 
-      <Box sx={{ p: 1, display: "flex", gap: 1, flexWrap: "wrap", borderBottom: "1px solid #eee" }}>
+      <Box sx={{ p: 1, display: "flex", gap: 1, flexWrap: esCelular ? "nowrap" : "wrap", overflowX: "auto", borderBottom: "1px solid #eee", "& .MuiButton-root": { flexShrink: 0 } }}>
         {detalle.estado !== "asesor" && (
           <Button size="small" variant="contained" startIcon={<SupportAgentIcon />} onClick={() => cambiarEstado("asesor")}>Tomar chat</Button>
         )}
@@ -638,53 +700,48 @@ const ChatsWhatsappPage: React.FC = () => {
         )}
       </Box>
 
-      <Box sx={{ px: 1.5, py: 1, borderBottom: "1px solid #eee", bgcolor: "#FFFDF5" }}>
-        <Typography variant="caption" fontWeight={700} color="text.secondary">SEGUIMIENTO</Typography>
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "180px 200px 1fr auto" }, gap: 1, mt: 0.5, alignItems: "start" }}>
-          <Autocomplete
-            freeSolo
-            size="small"
-            options={nombresUsados}
-            inputValue={seg.asignado_a}
-            onInputChange={(_, v) => setSeg((s) => ({ ...s, asignado_a: v }))}
-            renderInput={(p) => <TextField {...p} label="Quién lo atiende" inputProps={{ ...p.inputProps, maxLength: 40 }} />}
-          />
-          <TextField select size="small" label="Estado" value={seg.seguimiento} onChange={(e) => setSeg((s) => ({ ...s, seguimiento: e.target.value }))}>
-            <MenuItem value=""><em>Sin estado</em></MenuItem>
-            {seguimientos.map((s) => (
-              <MenuItem key={s.valor} value={s.valor}>{s.etiqueta}</MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            size="small"
-            label="Nota (por qué)"
-            placeholder="Ej. no pasó buró, espera su cotización…"
-            value={seg.nota}
-            onChange={(e) => setSeg((s) => ({ ...s, nota: e.target.value }))}
-            inputProps={{ maxLength: 500 }}
-            multiline
-            maxRows={3}
-          />
-          <Button variant="contained" size="small" sx={{ height: 40 }} disabled={!segCambiado || guardandoSeg} onClick={guardarSeguimiento}>
-            {guardandoSeg ? "Guardando…" : "Guardar"}
-          </Button>
-        </Box>
-        {detalle.seguimiento_at && (
-          <Typography variant="caption" color="text.secondary">
-            Último cambio: {momento(detalle.seguimiento_at)}{detalle.seguimiento_por ? ` por ${detalle.seguimiento_por}` : ""}
-          </Typography>
-        )}
-      </Box>
-
-      {datosCliente.length > 0 && (
-        <Box sx={{ px: 1.5, py: 1, bgcolor: "#FAFAFA", borderBottom: "1px solid #eee" }}>
-          <Typography variant="caption" fontWeight={700} color="text.secondary">FICHA DEL CLIENTE</Typography>
-          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, columnGap: 2 }}>
-            {datosCliente.map(([k, v]) => (
-              <Typography key={k} variant="body2"><b>{ETIQUETAS_DATOS[k] || k}:</b> {String(v)}</Typography>
-            ))}
+      {esCelular ? (
+        <>
+          <Box sx={{ px: 1, py: 0.75, display: "flex", gap: 1, borderBottom: "1px solid #eee", bgcolor: "#FAFAFA" }}>
+            <Button
+              size="small"
+              variant={panelMovil === "seg" ? "contained" : "outlined"}
+              color="warning"
+              startIcon={<AssignmentIndIcon />}
+              endIcon={panelMovil === "seg" ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              onClick={() => setPanelMovil((p) => (p === "seg" ? null : "seg"))}
+              sx={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}
+            >
+              Seguimiento{segCambiado ? " •" : ""}
+            </Button>
+            {datosCliente.length > 0 && (
+              <Button
+                size="small"
+                variant={panelMovil === "ficha" ? "contained" : "outlined"}
+                color="inherit"
+                startIcon={<ContactPageIcon />}
+                endIcon={panelMovil === "ficha" ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                onClick={() => setPanelMovil((p) => (p === "ficha" ? null : "ficha"))}
+                sx={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}
+              >
+                Ficha ({datosCliente.length})
+              </Button>
+            )}
           </Box>
-        </Box>
+          <Collapse in={panelMovil === "seg"} unmountOnExit={false}>
+            <Box sx={{ maxHeight: "45vh", overflowY: "auto" }}>{panelSeguimiento}</Box>
+          </Collapse>
+          {datosCliente.length > 0 && (
+            <Collapse in={panelMovil === "ficha"}>
+              <Box sx={{ maxHeight: "45vh", overflowY: "auto" }}>{panelFicha}</Box>
+            </Collapse>
+          )}
+        </>
+      ) : (
+        <>
+          {panelSeguimiento}
+          {datosCliente.length > 0 && panelFicha}
+        </>
       )}
 
       <Box sx={{ flex: 1, overflowY: "auto", p: 1.5, bgcolor: "#ECE5DD" }}>
@@ -871,7 +928,24 @@ const ChatsWhatsappPage: React.FC = () => {
       ) : pestana === "config" ? (
         vistaConfig
       ) : esCelular ? (
-        <Box sx={{ height: "calc(100vh - 190px)" }}>{abierto === null ? vistaLista : vistaChat}</Box>
+        abierto === null ? (
+          <Box sx={{ height: "calc(100vh - 190px)" }}>{vistaLista}</Box>
+        ) : (
+          // Chat abierto en celular: ocupa toda la pantalla, como en WhatsApp
+          <Box
+            sx={{
+              position: "fixed",
+              inset: 0,
+              zIndex: (t) => t.zIndex.drawer,
+              bgcolor: "#fff",
+              height: "100vh",
+              "@supports (height: 100dvh)": { height: "100dvh" },
+              "& > .MuiPaper-root": { borderRadius: 0, border: 0 },
+            }}
+          >
+            {vistaChat}
+          </Box>
+        )
       ) : (
         <Box sx={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: 1.5, height: "calc(100vh - 190px)" }}>
           {vistaLista}
