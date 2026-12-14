@@ -1,0 +1,15 @@
+name: prueba-tsc
+on:
+  push:
+    branches: [prueba-buzon-tsc]
+jobs:
+  tsc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx tsc --noEmit -p . || true
+      - run: CI=true npm run build
