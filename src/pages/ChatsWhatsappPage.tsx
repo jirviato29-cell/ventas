@@ -38,10 +38,20 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
 import ContactPageIcon from "@mui/icons-material/ContactPage";
 import UnarchiveIcon from "@mui/icons-material/Unarchive";
+import MoveToInboxIcon from "@mui/icons-material/MoveToInbox";
 import axios from "axios";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { authH } from "../components/MisDatosPerfil";
 import { mensajeError } from "../components/MisSolicitudesVacaciones";
 import CatalogoWhatsapp from "../components/CatalogoWhatsapp";
+import AsignarPlanDialog, { API_BUZON } from "../components/AsignarPlanDialog";
+
+interface PlanEnBuzon {
+  plan_id: number;
+  conversacion_id: number;
+  asignado_a: string;
+  no_leidos: number;
+}
 
 // CHATS WHATSAPP (solo admin): pláticas del bot del 449 102 7916.
 // El bot atiende hasta pasar el chat al asesor; aquí se ve todo y se contesta.
@@ -218,7 +228,16 @@ const ChatsWhatsappPage: React.FC = () => {
   const [buscar, setBuscar] = useState("");
   const [lista, setLista] = useState<ConvApi[]>([]);
   const [cargandoLista, setCargandoLista] = useState(true);
-  const [abierto, setAbierto] = useState<number | null>(null);
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  // ?chat=ID abre ese chat directo (lo usa "Ver chat" del buzón de planes)
+  const [abierto, setAbierto] = useState<number | null>(() => {
+    const c = Number(params.get("chat"));
+    return Number.isFinite(c) && c > 0 ? c : null;
+  });
+  // Buzón de planes: qué chats ya tienen un plan asignado (si el servidor aún no lo tiene, se queda vacío)
+  const [enBuzon, setEnBuzon] = useState<Record<number, PlanEnBuzon>>({});
+  const [asignando, setAsignando] = useState(false);
   const [detalle, setDetalle] = useState<DetalleApi | null>(null);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -255,6 +274,15 @@ const ChatsWhatsappPage: React.FC = () => {
       setCargandoLista(false);
     }
   }, [filtro, buscar, filtroSeg]);
+
+  const cargarBuzon = useCallback(async () => {
+    try {
+      const r = await axios.get<PlanEnBuzon[]>(`${API_BUZON}/por-chat`, { headers: authH() });
+      setEnBuzon(Object.fromEntries(r.data.map((p) => [p.conversacion_id, p])));
+    } catch {
+      /* el buzón no es crítico para los chats */
+    }
+  }, []);
 
   // Sonido + título cuando llega un cliente nuevo para el asesor
   const revisarPendientes = useCallback(async () => {
@@ -319,17 +347,20 @@ const ChatsWhatsappPage: React.FC = () => {
     setCargandoLista(true);
     cargarLista();
     revisarPendientes();
+    cargarBuzon();
     const id = window.setInterval(() => {
       if (document.visibilityState === "hidden") return;
       cargarLista();
       revisarPendientes();
+      cargarBuzon();
     }, INTERVALO_LISTA_MS);
     return () => window.clearInterval(id);
-  }, [pestana, cargarLista, revisarPendientes]);
+  }, [pestana, cargarLista, revisarPendientes, cargarBuzon]);
 
   useEffect(() => {
     if (abierto === null) {
       setDetalle(null);
+      if (params.get("chat")) setParams({}, { replace: true });
       return;
     }
     cargarDetalle(abierto);
@@ -337,7 +368,7 @@ const ChatsWhatsappPage: React.FC = () => {
       if (document.visibilityState !== "hidden") cargarDetalle(abierto);
     }, INTERVALO_CHAT_MS);
     return () => window.clearInterval(id);
-  }, [abierto, cargarDetalle]);
+  }, [abierto, cargarDetalle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cargarSeguimientos = useCallback(async () => {
     try {
@@ -602,6 +633,9 @@ const ChatsWhatsappPage: React.FC = () => {
               )}
               {chipSeguimiento(c.seguimiento)}
               {c.asignado_a && <Chip size="small" icon={<PersonIcon />} label={c.asignado_a} variant="outlined" />}
+              {enBuzon[c.id] && (
+                <Chip size="small" icon={<MoveToInboxIcon />} label={`Plan: ${enBuzon[c.id].asignado_a.split(" ")[0]}`} sx={{ bgcolor: "#FFF3E0", fontWeight: 700 }} />
+              )}
             </Box>
             {c.seguimiento_nota && (
               <Typography variant="caption" color="text.secondary" noWrap component="div" sx={{ mt: 0.25, fontStyle: "italic" }}>
@@ -692,6 +726,21 @@ const ChatsWhatsappPage: React.FC = () => {
         )}
         {detalle.estado !== "cerrado" && (
           <Button size="small" variant="outlined" color="inherit" startIcon={<DoneAllIcon />} onClick={() => cambiarEstado("cerrado")}>Cerrar</Button>
+        )}
+        {enBuzon[detalle.id] ? (
+          <Button
+            size="small"
+            variant="contained"
+            color="warning"
+            startIcon={<MoveToInboxIcon />}
+            onClick={() => navigate(`/buzon-planes?plan=${enBuzon[detalle.id].plan_id}`)}
+          >
+            Plan con {enBuzon[detalle.id].asignado_a.split(" ")[0]}{enBuzon[detalle.id].no_leidos > 0 ? ` (${enBuzon[detalle.id].no_leidos})` : ""}
+          </Button>
+        ) : (
+          <Button size="small" variant="contained" color="warning" startIcon={<MoveToInboxIcon />} onClick={() => setAsignando(true)}>
+            Asignar plan
+          </Button>
         )}
         {abiertoArchivado ? (
           <Button size="small" variant="outlined" color="inherit" startIcon={<UnarchiveIcon />} disabled={archivando} onClick={() => archivar(false)}>Desarchivar</Button>
@@ -952,6 +1001,20 @@ const ChatsWhatsappPage: React.FC = () => {
           {vistaChat}
         </Box>
       )}
+
+      <AsignarPlanDialog
+        abierto={asignando}
+        conversacionId={detalle?.id ?? null}
+        cliente={detalle ? detalle.nombre || telefono(detalle.wa_id) : ""}
+        onCerrar={() => setAsignando(false)}
+        onListo={(r) => {
+          setAsignando(false);
+          const fotos = r.copiadas ? ` con ${r.copiadas} foto(s)` : "";
+          const faltan = r.no_disponibles ? `. ${r.no_disponibles} foto(s) ya no estaban en WhatsApp` : "";
+          setAviso({ tipo: "success", texto: `Plan enviado a ${r.asignado_a}${fotos}${faltan}` });
+          cargarBuzon();
+        }}
+      />
 
       <Snackbar open={!!aviso} autoHideDuration={4000} onClose={() => setAviso(null)} anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
         {aviso ? <Alert severity={aviso.tipo} onClose={() => setAviso(null)}>{aviso.texto}</Alert> : undefined}

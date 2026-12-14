@@ -48,6 +48,7 @@ import { obtenerRolDesdeToken } from "./Token";
 import { useAccesoMiPerfil } from "./useAccesoMiPerfil";
 import { puedeVerMensajes, useNoLeidos } from "./useNoLeidos";
 import { useResumenChats } from "./useChatsWhatsapp";
+import { useResumenBuzon } from "./useBuzonPlanes";
 
 const navBtnSx = {
   color: "#f1f5f9",
@@ -187,6 +188,21 @@ const Navbar = () => {
   // CHATS WHATSAPP (bot de ventas): solo admin. Globito = chats que esperan al asesor.
   const resumenChats = useResumenChats(rolToken === "admin");
   const chatsPendientes = resumenChats?.pendientes ?? 0;
+
+  // BUZÓN DE PLANES: admin siempre; los demás solo si alguna vez les asignaron un plan.
+  // Globito = planes con mensajes sin leer de su lado.
+  const resumenBuzon = useResumenBuzon(!!rolToken && rolToken !== "check");
+  const buzonPorLeer = resumenBuzon?.por_leer ?? 0;
+  const itemBuzon = resumenBuzon?.tiene_buzon && (
+    <ListItemButton sx={drawerItemSx} onClick={() => navegar("/buzon-planes")}>
+      <ListItemIcon sx={drawerIconSx}>
+        <Badge badgeContent={buzonPorLeer} color="warning" max={99}>
+          <MoveToInboxIcon />
+        </Badge>
+      </ListItemIcon>
+      <ListItemText primary="BUZÓN DE PLANES" primaryTypographyProps={{ fontWeight: 700 }} />
+    </ListItemButton>
+  );
   const itemMensajes = verMensajes && (
     <ListItemButton sx={drawerItemSx} onClick={() => navegar("/mensajes")}>
       <ListItemIcon sx={drawerIconSx}>
@@ -238,8 +254,8 @@ const Navbar = () => {
           {/* LEFT: menú (☰) pegado al logo de ATO */}
           <IconButton onClick={() => setDrawerOpen(true)} sx={{ color: "#f1f5f9", p: 0.5 }}>
             {/* Globito rojo también en ☰ (el menú lateral casi siempre está cerrado); sin MENSAJES, igual que antes */}
-            {verMensajes ? (
-              <Badge badgeContent={totalNoLeidos} color="error" max={99}>
+            {verMensajes || buzonPorLeer > 0 ? (
+              <Badge badgeContent={totalNoLeidos + buzonPorLeer} color="error" max={99}>
                 <MenuIcon />
               </Badge>
             ) : (
@@ -557,6 +573,7 @@ const Navbar = () => {
 
           {/* ── MENSAJES: primer renglón para quien lo tiene (admin, asesor, encargado; lo decide el backend) ── */}
           {itemMensajes}
+          {itemBuzon}
           {/* REVISAR SOLICITUDES: solo RH y encargados (el backend manda por_revisar) */}
           {(rolToken === "asesor" || rolToken === "encargado") && porRevisar !== null && (
             <ListItemButton sx={drawerItemSx} onClick={() => navegar("/revisar-solicitudes")}>
