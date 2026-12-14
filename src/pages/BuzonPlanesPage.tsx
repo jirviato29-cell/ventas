@@ -282,9 +282,10 @@ const BuzonPlanesPage: React.FC = () => {
       setAviso({ tipo: "error", texto: `El archivo pesa más de ${ARCHIVO_MAX_MB} MB` });
       return;
     }
+    const elegido: File = f;
     setArchivo((a) => {
       if (a?.vista) URL.revokeObjectURL(a.vista);
-      return { archivo: f, vista: f.type.startsWith("image/") ? URL.createObjectURL(f) : null };
+      return { archivo: elegido, vista: elegido.type.startsWith("image/") ? URL.createObjectURL(elegido) : null };
     });
   };
 
