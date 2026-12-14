@@ -24,7 +24,6 @@ import BarChartIcon from "@mui/icons-material/BarChart";
 import PeopleIcon from "@mui/icons-material/People";
 import ListAltIcon from "@mui/icons-material/ListAlt";
 import SimCardIcon from "@mui/icons-material/SimCard";
-import MoveToInboxIcon from "@mui/icons-material/MoveToInbox";
 import CellTowerIcon from "@mui/icons-material/CellTower";
 import SimCardDownloadIcon from "@mui/icons-material/SimCardDownload";
 import ChecklistIcon from "@mui/icons-material/Checklist";
@@ -48,6 +47,7 @@ import { obtenerRolDesdeToken } from "./Token";
 import { useAccesoMiPerfil } from "./useAccesoMiPerfil";
 import { puedeVerMensajes, useNoLeidos } from "./useNoLeidos";
 import { useResumenChats } from "./useChatsWhatsapp";
+import { useResumenBuzon } from "./useBuzonPlanes";
 
 const navBtnSx = {
   color: "#f1f5f9",
@@ -187,6 +187,11 @@ const Navbar = () => {
   // CHATS WHATSAPP (bot de ventas): solo admin. Globito = chats que esperan al asesor.
   const resumenChats = useResumenChats(rolToken === "admin");
   const chatsPendientes = resumenChats?.pendientes ?? 0;
+
+  // BUZÓN DE PLANES: admin siempre; los demás solo si alguna vez les asignaron un plan.
+  // Globito = planes con mensajes sin leer de su lado.
+  const resumenBuzon = useResumenBuzon(!!rolToken && rolToken !== "check");
+  const buzonPorLeer = resumenBuzon?.por_leer ?? 0;
   const itemMensajes = verMensajes && (
     <ListItemButton sx={drawerItemSx} onClick={() => navegar("/mensajes")}>
       <ListItemIcon sx={drawerIconSx}>
@@ -239,7 +244,7 @@ const Navbar = () => {
           <IconButton onClick={() => setDrawerOpen(true)} sx={{ color: "#f1f5f9", p: 0.5 }}>
             {/* Globito rojo también en ☰ (el menú lateral casi siempre está cerrado); sin MENSAJES, igual que antes */}
             {verMensajes ? (
-              <Badge badgeContent={totalNoLeidos} color="error" max={99}>
+              <Badge badgeContent={totalNoLeidos + buzonPorLeer} color="error" max={99}>
                 <MenuIcon />
               </Badge>
             ) : (
