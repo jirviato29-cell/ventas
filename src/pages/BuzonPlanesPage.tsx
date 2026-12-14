@@ -449,9 +449,13 @@ const BuzonPlanesPage: React.FC = () => {
         <Box sx={{ display: "flex", gap: 1, overflowX: "auto", pb: 0.5, mt: 0.5 }}>
           {detalle.fotos.map((f) =>
             f.tipo === "application/pdf" ? (
-              <Button key={f.id} size="small" variant="outlined" startIcon={<PictureAsPdfIcon />} href={f.url || undefined} target="_blank" rel="noreferrer" disabled={!f.url}>
-                PDF
-              </Button>
+              f.url ? (
+                <Button key={f.id} size="small" variant="outlined" startIcon={<PictureAsPdfIcon />} href={f.url} target="_blank" rel="noreferrer">
+                  PDF
+                </Button>
+              ) : (
+                <Typography key={f.id} variant="caption" color="text.secondary">(PDF no disponible, recarga)</Typography>
+              )
             ) : (
               <Box key={f.id} sx={{ flexShrink: 0 }}><Foto url={f.url} /></Box>
             ),
