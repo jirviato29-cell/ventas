@@ -42,7 +42,6 @@ import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import PercentIcon from "@mui/icons-material/Percent";
 import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
-import MoveToInboxIcon from "@mui/icons-material/MoveToInbox";
 import { Link, useNavigate } from "react-router-dom";
 import logo from "../ATO.jpeg";
 import { obtenerRolDesdeToken } from "./Token";
