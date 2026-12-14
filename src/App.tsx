@@ -66,6 +66,7 @@ import MensajesPage from './pages/MensajesPage';
 import OfertasComercialesPage from './pages/OfertasComercialesPage';
 import ComoVanPage from './pages/ComoVanPage';
 import ChatsWhatsappPage from './pages/ChatsWhatsappPage';
+import BuzonPlanesPage from './pages/BuzonPlanesPage';
 import CandadoAsistencia from './components/CandadoAsistencia';
 
 const RutaProtegida: React.FC<{ children: React.ReactElement }> = ({ children }) => {
@@ -158,6 +159,7 @@ const App: React.FC = () => {
     { path: '/ofertas', element: <RutaProtegida><OfertasComercialesPage /></RutaProtegida> },
     { path: '/como-van', element: <RutaProtegida><ComoVanPage /></RutaProtegida> },
     { path: '/chats-whatsapp', element: <RutaProtegida><SoloAdmin><ChatsWhatsappPage /></SoloAdmin></RutaProtegida> },
+    { path: '/buzon-planes', element: <RutaProtegida><BuzonPlanesPage /></RutaProtegida> },
   ]);
 
   return routes;
