@@ -384,12 +384,6 @@ const Navbar = () => {
                   <Button sx={navBtnSx} component={Link} to="/quien-tiene">
                     QUIEN TIENE
                   </Button>
-                  <Button sx={navBtnSx} component={Link} to="/tiempo-real">
-                    ⚡ TIEMPO REAL
-                  </Button>
-                  <Button sx={navBtnSx} component={Link} to="/estadisticas">
-                    ESTADÍSTICAS
-                  </Button>
                   <Button sx={navBtnSx} component={Link} to="/pantalla-tv">
                     📺 PANTALLA TV
                   </Button>
@@ -771,14 +765,7 @@ const Navbar = () => {
                 <ListItemIcon sx={drawerIconSx}><ManageSearchIcon /></ListItemIcon>
                 <ListItemText primary="QUIEN TIENE" primaryTypographyProps={{ fontWeight: 700 }} />
               </ListItemButton>
-              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/tiempo-real")}>
-                <ListItemIcon sx={drawerIconSx}><BoltIcon /></ListItemIcon>
-                <ListItemText primary="⚡ TIEMPO REAL" primaryTypographyProps={{ fontWeight: 700 }} />
-              </ListItemButton>
-              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/estadisticas")}>
-                <ListItemIcon sx={drawerIconSx}><BarChartIcon /></ListItemIcon>
-                <ListItemText primary="ESTADÍSTICAS" primaryTypographyProps={{ fontWeight: 700 }} />
-              </ListItemButton>
+              {/* TIEMPO REAL y ESTADÍSTICAS ya no van en el menú de admin (no se usan) */}
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/pantalla-tv")}>
                 <ListItemIcon sx={drawerIconSx}><BarChartIcon /></ListItemIcon>
                 <ListItemText primary="📺 PANTALLA TV" primaryTypographyProps={{ fontWeight: 700 }} />
