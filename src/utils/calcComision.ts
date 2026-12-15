@@ -113,8 +113,9 @@ export const calcComision = (
     const base = TEL_EXACT_MAP[nombre];
     const inMap = base !== undefined;
     if (tipo === 'contado')  return inMap ? base : 10;
-    if (tipo === 'pajoy')    return inMap ? 100 + base : 100;
-    if (tipo === 'paguitos') return inMap ? 110 + base : 110;
+    // Una sola comision por telefono: PayJoy y Paguitos no suman la lista.
+    if (tipo === 'pajoy')    return 100;
+    if (tipo === 'paguitos') return 110;
     return 0;
   }
   if (v.tipo_producto === 'accesorios') {
