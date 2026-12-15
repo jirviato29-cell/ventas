@@ -46,6 +46,7 @@ import { DiaTrabajo } from "../Types";
 import { acreditarHastaJornada } from "../utils/justificarJornada";
 import { decidirJustificadoFinDeSemana } from "../utils/justificarFinDeSemana";
 import { horasRealesDelDia } from "../utils/horasPorPersona";
+import { agruparPorEncargado } from "../utils/agruparPorEncargado";
 
 const API = "/api";
 
@@ -2534,6 +2535,12 @@ const TabAcumulado: React.FC = () => {
     [filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario]
   );
 
+  // Solo orden visual: bloques por encargado (asesores primero, encargado al final). Guardar ciclo usa `grupos`.
+  const bloques = useMemo(() => {
+    const encargados = new Set(filas.filter((f) => f.rol === "encargado").map((f) => f.usuario_id));
+    return agruparPorEncargado(grupos, (id) => encargados.has(id), (id) => moduloPorUsuario.get(id));
+  }, [filas, grupos, moduloPorUsuario]);
+
   useEffect(() => {
     const init: Record<string, string> = {};
     grupos.forEach((g) => {
@@ -2683,8 +2690,18 @@ const TabAcumulado: React.FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {grupos.map((grupo, idx) => {
-                const rowBg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
+              {bloques.map((bloque) => (
+                <React.Fragment key={bloque.id}>
+                  <TableRow>
+                    <TableCell colSpan={COLS.length} sx={{ ...cellBase, py: "6px", bgcolor: "#FF6600" }}>
+                      <Box component="span" sx={{ position: "sticky", left: 8, fontSize: 14, fontWeight: 700, color: "#ffffff" }}>
+                        {bloque.titulo}
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                  {bloque.filas.map((grupo, idx) => {
+                const esEncargado = grupo.key === bloque.encargadoKey;
+                const rowBg = esEncargado ? "#fff1e3" : idx % 2 === 0 ? "#ffffff" : "#f8fafc";
                 return (
                   <TableRow key={grupo.key} sx={{ bgcolor: rowBg }}>
                     <TableCell
@@ -2698,6 +2715,9 @@ const TabAcumulado: React.FC = () => {
                       }}
                     >
                       {grupo.key}
+                      {esEncargado && (
+                        <Box sx={{ fontSize: 11, fontWeight: 700, color: "#c2410c", lineHeight: 1.3 }}>ENCARGADO</Box>
+                      )}
                       {grupo.modulos && (
                         <Box sx={{ fontSize: 12, fontWeight: 400, color: "#64748b", whiteSpace: "normal", lineHeight: 1.3, mt: 0.25 }}>
                           {grupo.modulos}
@@ -2871,7 +2891,9 @@ const TabAcumulado: React.FC = () => {
                     </TableCell>
                   </TableRow>
                 );
-              })}
+                  })}
+                </React.Fragment>
+              ))}
             </TableBody>
           </Table>
         </TableContainer>
