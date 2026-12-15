@@ -18,6 +18,7 @@ const infoClasificacionVenta = (clasificacion: string | null | undefined): { lab
   if (clasificacion === "boletin_63") return { label: "Boletín 63", color: "#9c27b0" };
   if (clasificacion === "chip_ato") return { label: "Chip ATO", color: "#ed6c02" };
   if (clasificacion === "chip_promo") return { label: "Chip Promo", color: "#0288d1" };
+  if (clasificacion === "plan") return { label: "Plan", color: "#2e7d32" };
   return null;
 };
 
