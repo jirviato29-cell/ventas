@@ -90,6 +90,11 @@ interface MensajeApi {
   tipo: string;
   texto: string | null;
   media_id: string | null;
+  // El servidor guarda cada archivo en su Storage; "perdido" = WhatsApp lo borró antes de guardarlo
+  archivo_guardado?: boolean;
+  archivo_perdido?: boolean;
+  archivo_tipo?: string | null;
+  archivo_nombre?: string | null;
   estado_envio: string | null;
   fecha: string | null;
 }
@@ -191,11 +196,19 @@ const TEXTO_SOLO_FOTO = "📷 Foto";
 const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"];
 
 // Imagen de WhatsApp (INE, etc.): se pide con el token y se muestra como blob
-const ImagenWhatsapp: React.FC<{ mediaId: string }> = ({ mediaId }) => {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+const TIPOS_CON_ARCHIVO = ["image", "sticker", "audio", "video", "document"];
+
+const ArchivoWhatsapp: React.FC<{ mediaId: string; tipo: string; perdido?: boolean; nombre?: string | null }> = ({
+  mediaId,
+  tipo,
+  perdido,
+  nombre,
+}) => {
+  const [archivo, setArchivo] = useState<{ url: string; tipo: string } | null>(null);
+  const [error, setError] = useState<string | null>(perdido ? "borrado" : null);
 
   useEffect(() => {
+    if (perdido) return;
     let liberar: string | null = null;
     let vivo = true;
     axios
@@ -203,21 +216,53 @@ const ImagenWhatsapp: React.FC<{ mediaId: string }> = ({ mediaId }) => {
       .then((r) => {
         if (!vivo) return;
         liberar = URL.createObjectURL(r.data);
-        setUrl(liberar);
+        setArchivo({ url: liberar, tipo: (r.data as Blob).type || "" });
       })
-      .catch(() => vivo && setError(true));
+      .catch((e) => vivo && setError(e?.response?.status === 410 ? "borrado" : "fallo"));
     return () => {
       vivo = false;
       if (liberar) URL.revokeObjectURL(liberar);
     };
-  }, [mediaId]);
+  }, [mediaId, perdido]);
 
-  if (error) return <Typography variant="caption" color="text.secondary">(Archivo no disponible)</Typography>;
-  if (!url) return <CircularProgress size={18} />;
+  if (error === "borrado")
+    return (
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+        (WhatsApp borró este archivo antes de que se guardara)
+      </Typography>
+    );
+  if (error)
+    return (
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+        (No se pudo abrir el archivo; recarga para intentar de nuevo)
+      </Typography>
+    );
+  if (!archivo) return <CircularProgress size={18} />;
+
+  const mime = archivo.tipo;
+  if (tipo === "audio" || mime.startsWith("audio/"))
+    return <Box component="audio" controls src={archivo.url} sx={{ display: "block", maxWidth: 260, mb: 0.5 }} />;
+  if (tipo === "video" || mime.startsWith("video/"))
+    return <Box component="video" controls src={archivo.url} sx={{ display: "block", maxWidth: 260, maxHeight: 260, mb: 0.5 }} />;
+  if ((tipo === "image" || tipo === "sticker") && mime.startsWith("image/") && !mime.includes("heic") && !mime.includes("heif"))
+    return (
+      <a href={archivo.url} target="_blank" rel="noreferrer">
+        <Box component="img" src={archivo.url} alt="Foto" sx={{ maxWidth: 240, maxHeight: 240, borderRadius: 1, display: "block", mb: 0.5 }} />
+      </a>
+    );
   return (
-    <a href={url} target="_blank" rel="noreferrer">
-      <Box component="img" src={url} alt="Foto" sx={{ maxWidth: 240, maxHeight: 240, borderRadius: 1, display: "block", mb: 0.5 }} />
-    </a>
+    <Button
+      size="small"
+      variant="outlined"
+      startIcon={<AttachFileIcon fontSize="small" />}
+      href={archivo.url}
+      target="_blank"
+      rel="noreferrer"
+      download={nombre || undefined}
+      sx={{ mb: 0.5, textTransform: "none" }}
+    >
+      {nombre || "Abrir archivo"}
+    </Button>
   );
 };
 
@@ -814,7 +859,9 @@ const ChatsWhatsappPage: React.FC = () => {
                     {m.autor === "bot" ? "🤖 Bot" : "Asesor"}
                   </Typography>
                 )}
-                {m.media_id && m.tipo === "image" && <ImagenWhatsapp mediaId={m.media_id} />}
+                {m.media_id && TIPOS_CON_ARCHIVO.includes(m.tipo) && (
+                  <ArchivoWhatsapp mediaId={m.media_id} tipo={m.tipo} perdido={m.archivo_perdido} nombre={m.archivo_nombre} />
+                )}
                 {!(mio && m.media_id && m.texto === TEXTO_SOLO_FOTO) && (
                   <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.texto}</Typography>
                 )}
