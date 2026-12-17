@@ -24,6 +24,7 @@ import {
 } from "@mui/material";
 import SendIcon from "@mui/icons-material/Send";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import CloseIcon from "@mui/icons-material/Close";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
@@ -194,6 +195,8 @@ const FOTO_MAX_MB = 20;
 const PIE_MAXIMO = 1024;
 const TEXTO_SOLO_FOTO = "📷 Foto";
 const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"];
+const PDF_MAX_MB = 50;
+const esPdf = (f: File) => f.type === "application/pdf" || (!f.type && /\.pdf$/i.test(f.name));
 
 // Imagen de WhatsApp (INE, etc.): se pide con el token y se muestra como blob
 const TIPOS_CON_ARCHIVO = ["image", "sticker", "audio", "video", "document"];
@@ -286,7 +289,8 @@ const ChatsWhatsappPage: React.FC = () => {
   const [detalle, setDetalle] = useState<DetalleApi | null>(null);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
+  // Foto o PDF listo para mandar (vista solo en fotos)
+  const [foto, setFoto] = useState<{ archivo: File; vista: string | null; pdf: boolean } | null>(null);
   const fotoRef = useRef<HTMLInputElement | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "success" | "error"; texto: string } | null>(null);
   const [config, setConfig] = useState<ConfigApi | null>(null);
@@ -456,7 +460,7 @@ const ChatsWhatsappPage: React.FC = () => {
 
   const quitarFoto = useCallback(() => {
     setFoto((f) => {
-      if (f) URL.revokeObjectURL(f.vista);
+      if (f?.vista) URL.revokeObjectURL(f.vista);
       return null;
     });
     if (fotoRef.current) fotoRef.current.value = "";
@@ -469,8 +473,19 @@ const ChatsWhatsappPage: React.FC = () => {
 
   const elegirFoto = (archivo: File | null | undefined) => {
     if (!archivo) return;
+    if (esPdf(archivo)) {
+      if (archivo.size > PDF_MAX_MB * 1024 * 1024) {
+        setAviso({ tipo: "error", texto: `El PDF pesa más de ${PDF_MAX_MB} MB` });
+        return;
+      }
+      setFoto((f) => {
+        if (f?.vista) URL.revokeObjectURL(f.vista);
+        return { archivo, vista: null, pdf: true };
+      });
+      return;
+    }
     if (!TIPOS_FOTO.includes(archivo.type)) {
-      setAviso({ tipo: "error", texto: "Solo se pueden mandar fotos JPG, PNG o WEBP" });
+      setAviso({ tipo: "error", texto: "Solo se pueden mandar fotos (JPG, PNG o WEBP) o PDF" });
       return;
     }
     if (archivo.size > FOTO_MAX_MB * 1024 * 1024) {
@@ -478,8 +493,8 @@ const ChatsWhatsappPage: React.FC = () => {
       return;
     }
     setFoto((f) => {
-      if (f) URL.revokeObjectURL(f.vista);
-      return { archivo, vista: URL.createObjectURL(archivo) };
+      if (f?.vista) URL.revokeObjectURL(f.vista);
+      return { archivo, vista: URL.createObjectURL(archivo), pdf: false };
     });
   };
 
@@ -487,21 +502,21 @@ const ChatsWhatsappPage: React.FC = () => {
     if (!detalle) return;
     if (foto) {
       if (texto.trim().length > PIE_MAXIMO) {
-        setAviso({ tipo: "error", texto: `El texto de la foto es muy largo (máximo ${PIE_MAXIMO} caracteres)` });
+        setAviso({ tipo: "error", texto: `El texto es muy largo (máximo ${PIE_MAXIMO} caracteres)` });
         return;
       }
       setEnviando(true);
       try {
         const datos = new FormData();
-        datos.append("foto", foto.archivo);
+        datos.append(foto.pdf ? "archivo" : "foto", foto.archivo);
         datos.append("texto", texto.trim());
-        await axios.post(`${API}/conversaciones/${detalle.id}/imagen`, datos, { headers: authH() });
+        await axios.post(`${API}/conversaciones/${detalle.id}/${foto.pdf ? "documento" : "imagen"}`, datos, { headers: authH() });
         setTexto("");
         quitarFoto();
         await cargarDetalle(detalle.id);
         cargarLista();
       } catch (e) {
-        setAviso({ tipo: "error", texto: mensajeError(e, "No se pudo enviar la foto") });
+        setAviso({ tipo: "error", texto: mensajeError(e, foto.pdf ? "No se pudo enviar el PDF" : "No se pudo enviar la foto") });
         cargarDetalle(detalle.id);
       } finally {
         setEnviando(false);
@@ -862,7 +877,7 @@ const ChatsWhatsappPage: React.FC = () => {
                 {m.media_id && TIPOS_CON_ARCHIVO.includes(m.tipo) && (
                   <ArchivoWhatsapp mediaId={m.media_id} tipo={m.tipo} perdido={m.archivo_perdido} nombre={m.archivo_nombre} />
                 )}
-                {!(mio && m.media_id && m.texto === TEXTO_SOLO_FOTO) && (
+                {!(mio && m.media_id && (m.texto === TEXTO_SOLO_FOTO || (m.tipo === "document" && m.texto === `📄 ${m.archivo_nombre}`))) && (
                   <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.texto}</Typography>
                 )}
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "right" }}>
@@ -881,14 +896,22 @@ const ChatsWhatsappPage: React.FC = () => {
 
       {foto && detalle.ventana_abierta && (
         <Box sx={{ px: 1, pt: 1, display: "flex", alignItems: "center", gap: 1, borderTop: "1px solid #eee", bgcolor: "#FAFAFA" }}>
-          <Box component="img" src={foto.vista} alt="Foto por mandar" sx={{ width: 64, height: 64, objectFit: "cover", borderRadius: 1, border: "1px solid #ddd" }} />
+          {foto.vista ? (
+            <Box component="img" src={foto.vista} alt="Foto por mandar" sx={{ width: 64, height: 64, objectFit: "cover", borderRadius: 1, border: "1px solid #ddd" }} />
+          ) : (
+            <Box sx={{ width: 64, height: 64, borderRadius: 1, border: "1px solid #ddd", bgcolor: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <PictureAsPdfIcon sx={{ fontSize: 36, color: "#D32F2F" }} />
+            </Box>
+          )}
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="body2" noWrap>{foto.archivo.name || "Foto"}</Typography>
+            <Typography variant="body2" noWrap>{foto.archivo.name || (foto.pdf ? "Documento.pdf" : "Foto")}</Typography>
             <Typography variant="caption" color="text.secondary">
-              Lista para mandar. Si escribes algo, va abajo de la foto.
+              {foto.pdf
+                ? `PDF de ${(foto.archivo.size / (1024 * 1024)).toFixed(1)} MB listo para mandar. Si escribes algo, va junto con el documento.`
+                : "Lista para mandar. Si escribes algo, va abajo de la foto."}
             </Typography>
           </Box>
-          <Tooltip title="Quitar foto">
+          <Tooltip title={foto.pdf ? "Quitar PDF" : "Quitar foto"}>
             <span>
               <IconButton size="small" onClick={quitarFoto} disabled={enviando}>
                 <CloseIcon fontSize="small" />
@@ -904,11 +927,11 @@ const ChatsWhatsappPage: React.FC = () => {
             <input
               ref={fotoRef}
               type="file"
-              accept={TIPOS_FOTO.join(",")}
+              accept={[...TIPOS_FOTO, "application/pdf", ".pdf"].join(",")}
               hidden
               onChange={(e) => elegirFoto(e.target.files?.[0])}
             />
-            <Tooltip title="Adjuntar foto">
+            <Tooltip title="Adjuntar foto o PDF">
               <span>
                 <IconButton onClick={() => fotoRef.current?.click()} disabled={enviando}>
                   <AttachFileIcon />
@@ -920,11 +943,13 @@ const ChatsWhatsappPage: React.FC = () => {
               multiline
               maxRows={5}
               size="small"
-              placeholder={foto ? "Texto para la foto (opcional)…" : "Escribe tu mensaje al cliente…"}
+              placeholder={foto ? (foto.pdf ? "Texto para el PDF (opcional)…" : "Texto para la foto (opcional)…") : "Escribe tu mensaje al cliente…"}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               onPaste={(e) => {
-                const item = Array.from(e.clipboardData?.items || []).find((i) => i.kind === "file" && i.type.startsWith("image/"));
+                const item = Array.from(e.clipboardData?.items || []).find(
+                  (i) => i.kind === "file" && (i.type.startsWith("image/") || i.type === "application/pdf"),
+                );
                 if (item) {
                   e.preventDefault();
                   elegirFoto(item.getAsFile());
