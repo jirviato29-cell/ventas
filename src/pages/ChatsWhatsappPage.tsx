@@ -83,6 +83,8 @@ interface ConvApi {
   ventana_abierta: boolean;
   archivado: boolean;
   archivado_at: string | null;
+  // El bot contestó después de que una persona ya había escrito en el chat (para revisar)
+  bot_tras_persona?: boolean;
 }
 interface MensajeApi {
   id: number;
@@ -123,6 +125,7 @@ const FILTROS = [
   { valor: "bot", etiqueta: "Bot" },
   { valor: "completos", etiqueta: "Datos completos" },
   { valor: "cerrado", etiqueta: "Cerrados" },
+  { valor: "bot_tras_persona", etiqueta: "Bot tras persona" },
   { valor: "todos", etiqueta: "Todos" },
   { valor: "archivados", etiqueta: "Archivados" },
 ];
@@ -153,6 +156,8 @@ const MOTIVOS: Record<string, string> = {
   caso_especial: "Caso especial",
   persona: "Pidió hablar con una persona",
   fuera_de_zona: "Fuera de zona de entrega",
+  entrega: "Quiere quedar en día u hora de entrega",
+  promesa: "El bot le dijo que lo atiende una persona",
 };
 
 const ETIQUETAS_DATOS: Record<string, string> = {
@@ -542,7 +547,11 @@ const ChatsWhatsappPage: React.FC = () => {
     if (!detalle) return;
     try {
       await axios.post(`${API}/conversaciones/${detalle.id}/estado`, { estado }, { headers: authH() });
-      const textos = { bot: "El bot vuelve a contestar este chat", asesor: "Tomaste el chat: el bot ya no contesta", cerrado: "Chat cerrado" };
+      const textos = {
+        bot: "El bot vuelve a contestar este chat",
+        asesor: "Tomaste el chat: el bot ya no contesta",
+        cerrado: "Chat cerrado: el bot ya no contesta. Si el cliente escribe, te toca a ti",
+      };
       setAviso({ tipo: "success", texto: textos[estado] });
       await cargarDetalle(detalle.id);
       cargarLista();
@@ -687,6 +696,11 @@ const ChatsWhatsappPage: React.FC = () => {
             <Box sx={{ display: "flex", gap: 0.5, mt: 0.5, flexWrap: "wrap" }}>
               {c.archivado && <Chip size="small" label="Archivado" sx={{ bgcolor: "#E0E0E0", color: "#616161", fontWeight: 700 }} />}
               {chipEstado(c)}
+              {c.bot_tras_persona && (
+                <Tooltip title="El bot contestó en este chat después de que una persona ya había escrito">
+                  <Chip size="small" label="⚠️ Bot tras persona" sx={{ bgcolor: "#FFEBEE", color: "#B71C1C", fontWeight: 700 }} />
+                </Tooltip>
+              )}
               {c.datos_completos && <Chip size="small" label="✅ Datos completos" sx={{ bgcolor: "#E8F5E9" }} />}
               {c.estado === "asesor" && c.motivo && c.motivo !== "datos_completos" && (
                 <Chip size="small" label={MOTIVOS[c.motivo] || c.motivo} variant="outlined" />
