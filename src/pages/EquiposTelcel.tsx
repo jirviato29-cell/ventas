@@ -306,6 +306,8 @@ const EquiposTelcel = () => {
       // y no necesita seguir a la vista: solo estorba para hallar lo pendiente.
       // Va primero porque es la condicion que mas descarta.
       if (esVendido && eq.cumple_arl) return false;
+      // Los vendidos en plan tarifario se revisan en Planes Tarifarios, no aqui.
+      if (esVendido && eq.clasificacion_venta === "plan") return false;
       if (fActivacion && obtenerEstado(eq) !== fActivacion) return false;
       if (fTipo && tipoEquipo(eq.producto) !== fTipo) return false;
       if (fModulo && String(eq.modulo_id) !== fModulo) return false;
