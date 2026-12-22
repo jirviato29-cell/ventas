@@ -52,9 +52,15 @@ const COMISION_POR_TIPO: Record<string, number> = {
   "Tarjetas PayJoy":      50,
 };
 
-// Portabilidad: $25 en ventas desde 2026-12-22 (antes $50). Mismo corte que el backend.
-const comisionDeChip = (tipo: string, fecha?: string | null): number | undefined =>
-  tipo === "Portabilidad" && (fecha ?? "") >= "2026-12-22" ? 25 : COMISION_POR_TIPO[tipo];
+// Ventas desde 2026-12-22: Portabilidad $25 (antes $50) y Chip Express de módulos ATO $10 fijo.
+// Mismo corte que el backend.
+const comisionDeChip = (tipo: string, fecha?: string | null, username?: string | null): number | undefined => {
+  if ((fecha ?? "") >= "2026-12-22") {
+    if (tipo === "Portabilidad") return 25;
+    if (tipo === "Chip Express" && !(username ?? "").trim().toUpperCase().startsWith("C")) return 10;
+  }
+  return COMISION_POR_TIPO[tipo];
+};
 
 // Grupo por la primera letra de la clave del empleado: "C..." = Cadenas, "A..." = ATO
 type Grupo = "" | "C" | "A";
@@ -292,9 +298,9 @@ const ChipsAdmin = () => {
                             <Typography sx={{ fontSize: 12, color: "green" }}>${chip.comision}</Typography>
                           ) : (
                             <Box sx={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                              {comisionDeChip(chip.tipo_chip, chip.fecha) !== undefined && (
+                              {comisionDeChip(chip.tipo_chip, chip.fecha, chip.empleado?.username) !== undefined && (
                                 <Typography sx={{ fontSize: 11, color: "#64748b" }}>
-                                  ${comisionDeChip(chip.tipo_chip, chip.fecha)}
+                                  ${comisionDeChip(chip.tipo_chip, chip.fecha, chip.empleado?.username)}
                                 </Typography>
                               )}
                               <Checkbox
