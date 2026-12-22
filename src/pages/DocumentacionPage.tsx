@@ -13,7 +13,7 @@ const DocumentacionPage: React.FC = () => {
     <Container maxWidth="lg" sx={{ py: 3, px: 2 }}>
       <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b", mb: 0.5 }}>Documentación</Typography>
       <Typography sx={{ color: "#64748b", mb: 2 }}>
-        Sube la INE por los dos lados, el contrato y la hoja de buró de cada plan que vendiste.
+        Sube la INE por los dos lados, el contrato y la hoja de buró de cada plan que vendiste. También entrega los papeles en físico.
       </Typography>
       <DocumentacionPlanes esAdmin={false} />
     </Container>

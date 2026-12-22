@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, IconButton, Paper, TextField, Tooltip, Typography,
+  DialogTitle, FormControlLabel, Checkbox, IconButton, Paper, TextField, Tooltip, Typography,
 } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -14,7 +14,7 @@ import { API_DOCUMENTACION, refrescarDocumentacion } from "./usePlanesDocumentac
 
 // DOCUMENTACIÓN de planes tarifarios.
 // Vendedor (asesor/encargado): un cuadro por cada plan que vendió, para subir sus 4 documentos.
-// Administración (pestaña dentro de PLANES): los mismos cuadros, para revisar y aprobar.
+// Administración (pestaña dentro de PLANES): los mismos cuadros, para revisar y poner las 3 palomitas.
 
 interface Documento {
   nombre: string | null;
@@ -22,6 +22,8 @@ interface Documento {
   motivo_rechazo: string | null;
   subido_at: string;
 }
+
+type Palomita = "documentos" | "fisico" | "cad";
 
 export interface PlanDocumentacion {
   id: number;
@@ -47,6 +49,8 @@ export interface PlanDocumentacion {
   vendedor: string | null;
   modulo: string | null;
   documentos: Record<string, Documento | undefined>;
+  /** Fecha en que administración puso cada palomita; null = sin palomita. */
+  palomitas: Record<Palomita, string | null>;
 }
 
 const DOCUMENTOS = [
@@ -54,6 +58,12 @@ const DOCUMENTOS = [
   { tipo: "ine_reverso", nombre: "INE reverso", pdf: false },
   { tipo: "contrato", nombre: "Contrato", pdf: true },
   { tipo: "buro", nombre: "Hoja de buró", pdf: true },
+];
+// Con las 3 el plan queda LISTO y pasa a PLANES
+const PALOMITAS: { cual: Palomita; nombre: string }[] = [
+  { cual: "documentos", nombre: "Documentos revisados" },
+  { cual: "fisico", nombre: "Entregado en físico" },
+  { cual: "cad", nombre: "CAD sellado y recibido" },
 ];
 const PDF_MAXIMO = 10 * 1024 * 1024;
 
@@ -72,14 +82,14 @@ const buenos = (p: PlanDocumentacion) =>
 
 interface Props {
   esAdmin: boolean;
-  onAprobado?: () => void;
+  onListo?: () => void;
   onEditar?: (p: PlanDocumentacion) => void;
   onEliminar?: (p: PlanDocumentacion) => void;
   /** Cambia cuando la pantalla de afuera editó o eliminó un plan: vuelve a cargar. */
   version?: number;
 }
 
-const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, onEliminar, version = 0 }) => {
+const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onListo, onEditar, onEliminar, version = 0 }) => {
   const [planes, setPlanes] = useState<PlanDocumentacion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -125,11 +135,13 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
       await axios.post(`${API_DOCUMENTACION}/${plan.id}/${tipo}`, datos, { headers: authH() });
     });
 
-  const aprobar = (plan: PlanDocumentacion) =>
-    accion(`${plan.id}`, "No se pudo aprobar el plan.", async () => {
-      await axios.post(`${API_DOCUMENTACION}/${plan.id}/aprobar`, {}, { headers: authH() });
-      setAviso(`Documentación aprobada. El plan ${plan.linea ?? ""} ya aparece en PLANES.`);
-      onAprobado?.();
+  const palomear = (plan: PlanDocumentacion, cual: Palomita, puesta: boolean) =>
+    accion(`${plan.id}`, "No se pudo guardar la palomita.", async () => {
+      const r = await axios.post(`${API_DOCUMENTACION}/${plan.id}/palomita`, { cual, puesta }, { headers: authH() });
+      if (r.data.listo) {
+        setAviso(`Plan ${plan.linea ?? ""} LISTO: ya aparece en PLANES.`);
+        onListo?.();
+      }
     });
 
   const regresar = () => {
@@ -146,13 +158,14 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
     const doc = plan.documentos[tipo];
     const cargandoDoc = ocupado === `${plan.id}-${tipo}`;
     const rechazado = !!doc?.motivo_rechazo;
-    const color = rechazado ? "#ef4444" : plan.contrato_listo && doc ? "#22c55e" : doc ? "#3b82f6" : "#cbd5e1";
+    const revisado = !!plan.contrato_listo || !!plan.palomitas.documentos;
+    const color = rechazado ? "#ef4444" : revisado && doc ? "#22c55e" : doc ? "#3b82f6" : "#cbd5e1";
     return (
       <Box key={tipo} sx={{ border: `2px ${doc ? "solid" : "dashed"} ${color}`, borderRadius: 2, p: 1, display: "flex", flexDirection: "column", gap: 0.75 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
           <Typography sx={{ fontWeight: 700, fontSize: 14, flexGrow: 1 }}>{nombre}</Typography>
-          {/* Palomita verde solo cuando administración ya aprobó */}
-          {doc && !rechazado && (plan.contrato_listo
+          {/* Palomita verde solo cuando administración ya los revisó */}
+          {doc && !rechazado && (revisado
             ? <CheckCircleIcon sx={{ color: "#22c55e", fontSize: 18 }} />
             : <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#2563eb" }}>Subido</Typography>)}
         </Box>
@@ -187,7 +200,7 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
           </Typography>
         )}
 
-        {!esAdmin && !plan.contrato_listo && (
+        {!esAdmin && !revisado && (
           <Button
             component="label"
             size="small"
@@ -209,7 +222,7 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
             />
           </Button>
         )}
-        {esAdmin && doc && !rechazado && (
+        {esAdmin && doc && !rechazado && !revisado && (
           <Button size="small" color="error" disabled={ocupado !== null}
             onClick={() => { setMotivo(""); setRegresando({ plan, tipo, nombre }); }}>
             Regresar
@@ -223,7 +236,9 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
     const n = buenos(p);
     const completo = n === DOCUMENTOS.length;
     const estado = p.contrato_listo
-      ? { texto: "Revisado", color: "success" as const }
+      ? { texto: "Listo", color: "success" as const }
+      : p.palomitas.documentos
+        ? { texto: !p.palomitas.fisico ? "Falta entregar en físico" : "Falta CAD", color: "info" as const }
       : completo
         ? { texto: esAdmin ? "Por revisar" : "En revisión", color: "info" as const }
         : { texto: `Faltan ${DOCUMENTOS.length - n} de ${DOCUMENTOS.length}`, color: "warning" as const };
@@ -250,15 +265,6 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
               <Tooltip title="Eliminar">
                 <IconButton size="small" color="error" onClick={() => onEliminar?.(p)}><DeleteIcon fontSize="small" /></IconButton>
               </Tooltip>
-              <Button
-                variant="contained"
-                color="success"
-                startIcon={<CheckCircleIcon />}
-                disabled={!completo || ocupado !== null}
-                onClick={() => aprobar(p)}
-              >
-                Aprobar
-              </Button>
             </>
           )}
         </Box>
@@ -271,6 +277,32 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
         </Box>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" }, gap: 1.5 }}>
           {DOCUMENTOS.map((d) => renderDocumento(p, d))}
+        </Box>
+        {/* Las 3 palomitas: administración las pone; el vendedor solo las ve */}
+        <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: { xs: 0.5, md: 3 }, mt: 1.5, pt: 1, borderTop: "1px solid #e2e8f0" }}>
+          {PALOMITAS.map(({ cual, nombre }) => {
+            const fecha = p.palomitas[cual];
+            return (
+              <FormControlLabel
+                key={cual}
+                control={
+                  <Checkbox
+                    color="success"
+                    checked={!!fecha}
+                    disabled={!esAdmin || ocupado !== null || (cual === "documentos" && !completo && !fecha)}
+                    onChange={(e) => palomear(p, cual, e.target.checked)}
+                    sx={{ "&.Mui-checked, &.Mui-checked.Mui-disabled": { color: "#22c55e" } }}
+                  />
+                }
+                label={
+                  <Typography sx={{ fontSize: 14, fontWeight: 700, color: fecha ? "#15803d" : "#475569" }}>
+                    {nombre}
+                    {fecha && <Box component="span" sx={{ fontWeight: 400 }}> · {new Date(fecha).toLocaleDateString("es-MX")}</Box>}
+                  </Typography>
+                }
+              />
+            );
+          })}
         </Box>
       </Paper>
     );
@@ -287,8 +319,9 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
   if (cargando) return <Box sx={{ textAlign: "center", py: 4 }}><CircularProgress size={28} /></Box>;
 
   const pendientes = planes.filter((p) => !p.contrato_listo);
-  const completos = pendientes.filter((p) => buenos(p) === DOCUMENTOS.length);
-  const incompletos = pendientes.filter((p) => buenos(p) < DOCUMENTOS.length);
+  const revisados = pendientes.filter((p) => p.palomitas.documentos);
+  const completos = pendientes.filter((p) => !p.palomitas.documentos && buenos(p) === DOCUMENTOS.length);
+  const incompletos = pendientes.filter((p) => !p.palomitas.documentos && buenos(p) < DOCUMENTOS.length);
 
   return (
     <Box>
@@ -304,13 +337,15 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onAprobado, onEditar, o
       {esAdmin ? (
         <>
           {seccion("POR REVISAR", completos)}
+          {seccion("FALTA FÍSICO O CAD", revisados)}
           {seccion("FALTAN DOCUMENTOS", incompletos)}
         </>
       ) : (
         <>
           {seccion("POR SUBIR", incompletos)}
           {seccion("EN REVISIÓN", completos)}
-          {seccion("REVISADOS", planes.filter((p) => p.contrato_listo))}
+          {seccion("FALTA FÍSICO O CAD", revisados)}
+          {seccion("LISTOS", planes.filter((p) => p.contrato_listo))}
         </>
       )}
 

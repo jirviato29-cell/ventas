@@ -83,7 +83,7 @@ const PlanesAdmin = () => {
   const config = { headers: { Authorization: `Bearer ${token}` } };
 
   const [todosLosPlanes, setPlanes] = useState<PlanTarifario[]>([]);
-  // PLANES solo muestra los que ya tienen su documentación revisada; los demás viven en DOCUMENTACIÓN.
+  // PLANES solo muestra los que ya tienen las 3 palomitas (documentos, físico y CAD); los demás viven en DOCUMENTACIÓN.
   const planes = useMemo(() => todosLosPlanes.filter(p => p.contrato_listo), [todosLosPlanes]);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "documentacion" ? "documentacion" : "planes";
@@ -175,7 +175,7 @@ const PlanesAdmin = () => {
   // En esta tabla todos están LISTO: el botón solo sirve para regresar el plan a DOCUMENTACIÓN.
   const regresarADocumentacion = async (plan: PlanTarifario) => {
     const ok = window.confirm(
-      "¿Regresar este plan a DOCUMENTACIÓN?\n\nSaldrá de esta lista y, para volver, debe tener sus 4 documentos y que lo apruebes otra vez."
+      "¿Regresar este plan a DOCUMENTACIÓN?\n\nSaldrá de esta lista y se quitará la palomita de documentos revisados. Para volver necesita sus 4 documentos y las 3 palomitas."
     );
     if (!ok) return;
     try {
@@ -434,7 +434,7 @@ const PlanesAdmin = () => {
         <DocumentacionPlanes
           esAdmin
           version={versionDocs}
-          onAprobado={cargar}
+          onListo={cargar}
           onEditar={setEditPlan}
           onEliminar={eliminarPlan}
         />
