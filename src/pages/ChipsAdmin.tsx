@@ -52,12 +52,16 @@ const COMISION_POR_TIPO: Record<string, number> = {
   "Tarjetas PayJoy":      50,
 };
 
-// Ventas desde 2026-12-22: Portabilidad $25 (antes $50) y Chip Express de módulos ATO $10 fijo.
-// Mismo corte que el backend.
+// Ventas desde 2026-12-22 (mismo corte que el backend). Portabilidad $25 y, solo en módulos ATO,
+// Chip Express $10, Chip Preactivado $15 y Boletín 63 $25. Cadenas (clave "C...") sigue igual.
 const comisionDeChip = (tipo: string, fecha?: string | null, username?: string | null): number | undefined => {
   if ((fecha ?? "") >= "2026-12-22") {
     if (tipo === "Portabilidad") return 25;
-    if (tipo === "Chip Express" && !(username ?? "").trim().toUpperCase().startsWith("C")) return 10;
+    if (!(username ?? "").trim().toUpperCase().startsWith("C")) {
+      if (tipo === "Chip Express") return 10;
+      if (tipo === "Chip Preactivado") return 15;
+      if (tipo === "Boletin 63") return 25;
+    }
   }
   return COMISION_POR_TIPO[tipo];
 };
