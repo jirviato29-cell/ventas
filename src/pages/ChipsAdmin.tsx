@@ -52,6 +52,10 @@ const COMISION_POR_TIPO: Record<string, number> = {
   "Tarjetas PayJoy":      50,
 };
 
+// Portabilidad: $25 en ventas desde 2026-12-22 (antes $50). Mismo corte que el backend.
+const comisionDeChip = (tipo: string, fecha?: string | null): number | undefined =>
+  tipo === "Portabilidad" && (fecha ?? "") >= "2026-12-22" ? 25 : COMISION_POR_TIPO[tipo];
+
 // Grupo por la primera letra de la clave del empleado: "C..." = Cadenas, "A..." = ATO
 type Grupo = "" | "C" | "A";
 const perteneceAGrupo = (username: string | undefined | null, grupo: Grupo): boolean =>
@@ -288,9 +292,9 @@ const ChipsAdmin = () => {
                             <Typography sx={{ fontSize: 12, color: "green" }}>${chip.comision}</Typography>
                           ) : (
                             <Box sx={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                              {COMISION_POR_TIPO[chip.tipo_chip] !== undefined && (
+                              {comisionDeChip(chip.tipo_chip, chip.fecha) !== undefined && (
                                 <Typography sx={{ fontSize: 11, color: "#64748b" }}>
-                                  ${COMISION_POR_TIPO[chip.tipo_chip]}
+                                  ${comisionDeChip(chip.tipo_chip, chip.fecha)}
                                 </Typography>
                               )}
                               <Checkbox
