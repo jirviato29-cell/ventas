@@ -49,6 +49,7 @@ import { useAccesoMiPerfil } from "./useAccesoMiPerfil";
 import { puedeVerMensajes, useNoLeidos } from "./useNoLeidos";
 import { useResumenChats } from "./useChatsWhatsapp";
 import { useResumenBuzon } from "./useBuzonPlanes";
+import { useResumenDocumentacion } from "./usePlanesDocumentacion";
 
 const navBtnSx = {
   color: "#f1f5f9",
@@ -201,6 +202,19 @@ const Navbar = () => {
         </Badge>
       </ListItemIcon>
       <ListItemText primary="BUZÓN DE PLANES" primaryTypographyProps={{ fontWeight: 700 }} />
+    </ListItemButton>
+  );
+  // DOCUMENTACIÓN de planes: asesor y encargado. En Cadenas solo si la persona ha vendido algún plan.
+  // Globito = planes suyos con documentos por subir.
+  const resumenDocs = useResumenDocumentacion(rolToken === "asesor" || rolToken === "encargado");
+  const itemDocumentacion = (!modulo.toLowerCase().includes("cadena") || (resumenDocs?.total ?? 0) > 0) && (
+    <ListItemButton sx={drawerItemSx} onClick={() => navegar("/documentacion")}>
+      <ListItemIcon sx={drawerIconSx}>
+        <Badge badgeContent={resumenDocs?.por_subir ?? 0} color="warning" max={99}>
+          <UploadFileIcon />
+        </Badge>
+      </ListItemIcon>
+      <ListItemText primary="DOCUMENTACIÓN" primaryTypographyProps={{ fontWeight: 700 }} />
     </ListItemButton>
   );
   const itemMensajes = verMensajes && (
@@ -893,6 +907,8 @@ const Navbar = () => {
               )}
             </>
           )}
+
+          {(rolToken === "asesor" || rolToken === "encargado") && itemDocumentacion}
 
           {/* ── MI PERFIL: asesor/encargado con acceso según GET /api/mi-perfil/acceso ── */}
           {(rolToken === "asesor" || rolToken === "encargado") && accesoMiPerfil === "si" && (

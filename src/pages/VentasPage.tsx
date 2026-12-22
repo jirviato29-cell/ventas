@@ -1401,7 +1401,7 @@ const FormularioVentaMultiple = () => {
         monto_inicial_tarjeta: planPagoInicial && planMetodoPagoInicial === 'dividido' ? parseFloat(planMontoDividido.tarjeta) : 0,
       };
       await axios.post('/api/planes-tarifarios', payload, config);
-      setMensaje({ tipo: 'success', texto: 'Plan registrado correctamente' });
+      setMensaje({ tipo: 'success', texto: 'Plan registrado. Ahora sube sus documentos en el menú DOCUMENTACIÓN.' });
       resetPlan();
       setRefrescoAvance((n) => n + 1);
       if (rol === 'asesor') { fetchVentas(); }

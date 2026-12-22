@@ -3,16 +3,18 @@ import {
   Alert, Box, Button, CircularProgress, Container,
   Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, Paper, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Tooltip, Typography,
+  Tab, TableHead, TableRow, Tabs, TextField, Tooltip, Typography,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import * as XLSX from "xlsx";
 import { obtenerRolDesdeToken } from "../components/Token";
 import { calcularComision } from "../data/comisionesTabulador";
+import DocumentacionPlanes from "../components/DocumentacionPlanes";
+import { refrescarDocumentacion, useResumenDocumentacion } from "../components/usePlanesDocumentacion";
 
 const BASE   = "/api";
 const headSx = { py: "4px", px: "6px", fontSize: 13, fontWeight: 700 };
@@ -80,7 +82,13 @@ const PlanesAdmin = () => {
   const token  = localStorage.getItem("token");
   const config = { headers: { Authorization: `Bearer ${token}` } };
 
-  const [planes, setPlanes]     = useState<PlanTarifario[]>([]);
+  const [todosLosPlanes, setPlanes] = useState<PlanTarifario[]>([]);
+  // PLANES solo muestra los que ya tienen su documentación revisada; los demás viven en DOCUMENTACIÓN.
+  const planes = useMemo(() => todosLosPlanes.filter(p => p.contrato_listo), [todosLosPlanes]);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "documentacion" ? "documentacion" : "planes";
+  const resumenDocs = useResumenDocumentacion(rol === "admin");
+  const [versionDocs, setVersionDocs] = useState(0); // recarga DOCUMENTACIÓN al editar o eliminar
   const [claves, setClaves]     = useState<Record<number, string>>({});
   const [modulos, setModulos]   = useState<Record<number, string>>({});
   const [cargando, setCargando] = useState(false);
@@ -164,13 +172,18 @@ const PlanesAdmin = () => {
     }
   };
 
-  const toggleContrato = async (plan: PlanTarifario) => {
-    const nuevo = !plan.contrato_listo;
+  // En esta tabla todos están LISTO: el botón solo sirve para regresar el plan a DOCUMENTACIÓN.
+  const regresarADocumentacion = async (plan: PlanTarifario) => {
+    const ok = window.confirm(
+      "¿Regresar este plan a DOCUMENTACIÓN?\n\nSaldrá de esta lista y, para volver, debe tener sus 4 documentos y que lo apruebes otra vez."
+    );
+    if (!ok) return;
     try {
-      await axios.patch(`${BASE}/planes-tarifarios/${plan.id}/contrato-listo?contrato_listo=${nuevo}`, {}, config);
+      await axios.patch(`${BASE}/planes-tarifarios/${plan.id}/contrato-listo?contrato_listo=false`, {}, config);
       setPlanes(prev => prev.map(x =>
-        x.id === plan.id ? { ...x, contrato_listo: nuevo } : x
+        x.id === plan.id ? { ...x, contrato_listo: false } : x
       ));
+      refrescarDocumentacion();
     } catch {
       setErrorMsg("No se pudo actualizar el estado del contrato.");
     }
@@ -195,6 +208,7 @@ const PlanesAdmin = () => {
       const r = await axios.put(`${BASE}/planes-tarifarios/${editPlan.id}`, payload, config);
       setPlanes(prev => prev.map(x => (x.id === editPlan.id ? r.data : x)));
       setEditPlan(null);
+      setVersionDocs(v => v + 1);
     } catch {
       setErrorMsg("No se pudo guardar la edición.");
     } finally {
@@ -210,6 +224,8 @@ const PlanesAdmin = () => {
     try {
       await axios.delete(`${BASE}/planes-tarifarios/${plan.id}`, config);
       setPlanes(prev => prev.filter(x => x.id !== plan.id));
+      setVersionDocs(v => v + 1);
+      refrescarDocumentacion();
     } catch {
       setErrorMsg("No se pudo eliminar el plan.");
     }
@@ -290,7 +306,7 @@ const PlanesAdmin = () => {
           size="small"
           variant={p.contrato_listo ? "contained" : "outlined"}
           color={p.contrato_listo ? "success" : "inherit"}
-          onClick={() => toggleContrato(p)}
+          onClick={() => regresarADocumentacion(p)}
         >
           {p.contrato_listo ? "Listo" : "Pendiente"}
         </Button>
@@ -383,15 +399,30 @@ const PlanesAdmin = () => {
         <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b", flexGrow: 1 }}>
           Planes Tarifarios
         </Typography>
-        <Button
-          variant="contained"
-          startIcon={<FileDownloadIcon />}
-          onClick={exportarExcel}
-          disabled={planes.length === 0}
-        >
-          Descargar Excel
-        </Button>
+        {tab === "planes" && (
+          <Button
+            variant="contained"
+            startIcon={<FileDownloadIcon />}
+            onClick={exportarExcel}
+            disabled={planes.length === 0}
+          >
+            Descargar Excel
+          </Button>
+        )}
       </Box>
+
+      <Tabs
+        value={tab}
+        onChange={(_, v) => setParams(v === "planes" ? {} : { tab: v }, { replace: true })}
+        sx={{ mb: 2 }}
+      >
+        <Tab value="planes" label="Planes" sx={{ fontWeight: 700 }} />
+        <Tab
+          value="documentacion"
+          label={`Documentación${resumenDocs?.por_revisar ? ` (${resumenDocs.por_revisar} por revisar)` : ""}`}
+          sx={{ fontWeight: 700 }}
+        />
+      </Tabs>
 
       {errorMsg && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErrorMsg(null)}>
@@ -399,7 +430,15 @@ const PlanesAdmin = () => {
         </Alert>
       )}
 
-      {cargando ? (
+      {tab === "documentacion" ? (
+        <DocumentacionPlanes
+          esAdmin
+          version={versionDocs}
+          onAprobado={cargar}
+          onEditar={setEditPlan}
+          onEliminar={eliminarPlan}
+        />
+      ) : cargando ? (
         <Box sx={{ textAlign: "center", py: 4 }}>
           <CircularProgress size={28} />
         </Box>

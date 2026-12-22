@@ -49,6 +49,7 @@ import GestionModulos from './pages/GestionModulos';
 import ProductosPage from './pages/ProductosPage';
 import ReportesDirector from './pages/ReportesDirector';
 import PlanesAdmin from './pages/PlanesAdmin';
+import DocumentacionPage from './pages/DocumentacionPage';
 import PresionAdmin from './pages/PresionAdmin';
 import RecibosPage from './pages/RecibosPage';
 import CheckinPage from './pages/CheckinPage';
@@ -141,6 +142,7 @@ const App: React.FC = () => {
     { path: '/conteos-fisicos', element: <RutaProtegida><ConteosFisicos /></RutaProtegida> },
     { path: '/admin/modulos', element: <RutaProtegida><GestionModulos /></RutaProtegida> },
     { path: '/admin/planes', element: <RutaProtegida><PlanesAdmin /></RutaProtegida> },
+    { path: '/documentacion', element: <RutaProtegida><DocumentacionPage /></RutaProtegida> },
     { path: '/admin/cadenas', element: <RutaProtegida><Cadenas /></RutaProtegida> },
     { path: '/admin/ventas-cadenas', element: <RutaProtegida><VentasCadenas /></RutaProtegida> },
     { path: '/admin/presion', element: <RutaProtegida><PresionAdmin /></RutaProtegida> },
