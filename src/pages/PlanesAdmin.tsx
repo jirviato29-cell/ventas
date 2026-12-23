@@ -43,6 +43,8 @@ interface PlanTarifario {
   fecha_pago: string | null;
   contrato_listo: boolean | null;
   venta_pi_id: number | null;
+  /** true = registrado desde que existe DOCUMENTACIÓN (23 dic 2026); lo decide el servidor. */
+  requiere_documentacion?: boolean;
 }
 
 const nil = (v: string | number | null | undefined): string =>
@@ -83,8 +85,9 @@ const PlanesAdmin = () => {
   const config = { headers: { Authorization: `Bearer ${token}` } };
 
   const [todosLosPlanes, setPlanes] = useState<PlanTarifario[]>([]);
-  // PLANES solo muestra los que ya tienen las 3 palomitas (documentos, físico y CAD); los demás viven en DOCUMENTACIÓN.
-  const planes = useMemo(() => todosLosPlanes.filter(p => p.contrato_listo), [todosLosPlanes]);
+  // Los planes con DOCUMENTACIÓN salen aquí hasta tener las 3 palomitas (documentos, físico y CAD).
+  // Los anteriores al 23 dic 2026 salen siempre, con su botón Pendiente/Listo.
+  const planes = useMemo(() => todosLosPlanes.filter(p => p.contrato_listo || !p.requiere_documentacion), [todosLosPlanes]);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "documentacion" ? "documentacion" : "planes";
   const resumenDocs = useResumenDocumentacion(rol === "admin");
@@ -172,16 +175,17 @@ const PlanesAdmin = () => {
     }
   };
 
-  // En esta tabla todos están LISTO: el botón solo sirve para regresar el plan a DOCUMENTACIÓN.
-  const regresarADocumentacion = async (plan: PlanTarifario) => {
-    const ok = window.confirm(
+  // Plan anterior: Pendiente <-> Listo. Plan con DOCUMENTACIÓN: aquí ya está LISTO y el botón lo regresa allá.
+  const toggleContrato = async (plan: PlanTarifario) => {
+    const nuevo = !plan.contrato_listo;
+    const ok = !plan.requiere_documentacion || window.confirm(
       "¿Regresar este plan a DOCUMENTACIÓN?\n\nSaldrá de esta lista y se quitará la palomita de documentos revisados. Para volver necesita sus 4 documentos y las 3 palomitas."
     );
     if (!ok) return;
     try {
-      await axios.patch(`${BASE}/planes-tarifarios/${plan.id}/contrato-listo?contrato_listo=false`, {}, config);
+      await axios.patch(`${BASE}/planes-tarifarios/${plan.id}/contrato-listo?contrato_listo=${nuevo}`, {}, config);
       setPlanes(prev => prev.map(x =>
-        x.id === plan.id ? { ...x, contrato_listo: false } : x
+        x.id === plan.id ? { ...x, contrato_listo: nuevo } : x
       ));
       refrescarDocumentacion();
     } catch {
@@ -306,7 +310,7 @@ const PlanesAdmin = () => {
           size="small"
           variant={p.contrato_listo ? "contained" : "outlined"}
           color={p.contrato_listo ? "success" : "inherit"}
-          onClick={() => regresarADocumentacion(p)}
+          onClick={() => toggleContrato(p)}
         >
           {p.contrato_listo ? "Listo" : "Pendiente"}
         </Button>
