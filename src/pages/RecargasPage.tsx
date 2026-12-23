@@ -16,6 +16,7 @@ import {
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import axios from 'axios';
 import { Navigate } from 'react-router-dom';
+import ControlRecargas from '../components/ControlRecargas';
 
 const API = "/api";
 const authH = () => ({ Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` });
@@ -141,6 +142,8 @@ const TablaRecargas: React.FC<{
 // ─── Página principal ────────────────────────────────────────────────────────
 const RecargasPage: React.FC = () => {
   // 1️⃣ TODOS los hooks primero — sin excepción
+  const rol = localStorage.getItem('rol') ?? '';
+  const esDireccion = rol === 'direccion';
   const [tab, setTab] = useState(0);
   const [pendientes, setPendientes] = useState<RecargaItem[]>([]);
   const [revisadas, setRevisadas] = useState<RecargaItem[]>([]);
@@ -173,12 +176,11 @@ const RecargasPage: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => { cargarPendientes(); }, [cargarPendientes]);
-  useEffect(() => { cargarRevisadas(); }, [cargarRevisadas]);
+  useEffect(() => { if (esDireccion) cargarPendientes(); }, [cargarPendientes, esDireccion]);
+  useEffect(() => { if (esDireccion) cargarRevisadas(); }, [cargarRevisadas, esDireccion]);
 
   // 2️⃣ Guard de rol DESPUÉS de todos los hooks
-  const rol = localStorage.getItem('rol') ?? '';
-  if (rol !== 'direccion') return <Navigate to="/" replace />;
+  if (!esDireccion && rol !== 'admin') return <Navigate to="/" replace />;
 
   const handleToggle = async (id: number, estaRevisada: boolean) => {
     const endpoint = estaRevisada
@@ -203,8 +205,8 @@ const RecargasPage: React.FC = () => {
         </Typography>
       </Box>
 
-      {/* Tabs internos */}
-      <Tabs
+      {/* Tabs internos: revisar las recargas de los cortes es solo de dirección */}
+      {esDireccion && <Tabs
         value={tab}
         onChange={(_, v) => setTab(v)}
         sx={{
@@ -214,6 +216,7 @@ const RecargasPage: React.FC = () => {
           '& .MuiTabs-indicator': { backgroundColor: '#f97316' },
         }}
       >
+        <Tab label="Control" />
         <Tab
           label={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -233,9 +236,10 @@ const RecargasPage: React.FC = () => {
           }
         />
         <Tab label="Revisadas" />
-      </Tabs>
+      </Tabs>}
 
-      <Box
+      {tab === 0 && <ControlRecargas />}
+      {tab !== 0 && <Box
         sx={{
           border: '1px solid #e2e8f0',
           borderRadius: 1,
@@ -243,7 +247,7 @@ const RecargasPage: React.FC = () => {
           overflow: 'hidden',
         }}
       >
-        {tab === 0 && (
+        {tab === 1 && (
           <TablaRecargas
             items={pendientes}
             cargando={cargandoPend}
@@ -251,7 +255,7 @@ const RecargasPage: React.FC = () => {
             onToggle={handleToggle}
           />
         )}
-        {tab === 1 && (
+        {tab === 2 && (
           <TablaRecargas
             items={revisadas}
             cargando={cargandoRev}
@@ -259,7 +263,7 @@ const RecargasPage: React.FC = () => {
             onToggle={handleToggle}
           />
         )}
-      </Box>
+      </Box>}
     </Box>
   );
 };

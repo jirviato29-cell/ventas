@@ -395,6 +395,9 @@ const Navbar = () => {
                   <Button sx={navBtnSx} component={Link} to="/clineas">
                     C LÍNEAS
                   </Button>
+                  <Button sx={navBtnSx} component={Link} to="/recargas">
+                    RECARGAS
+                  </Button>
                   <Button sx={navBtnSx} component={Link} to="/quien-tiene">
                     QUIEN TIENE
                   </Button>
@@ -774,6 +777,10 @@ const Navbar = () => {
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/admin/panel-control")}>
                 <ListItemIcon sx={drawerIconSx}><AdminPanelSettingsIcon /></ListItemIcon>
                 <ListItemText primary="NÓMINA" primaryTypographyProps={{ fontWeight: 700 }} />
+              </ListItemButton>
+              <ListItemButton sx={drawerItemSx} onClick={() => navegar("/recargas")}>
+                <ListItemIcon sx={drawerIconSx}><ReceiptLongIcon /></ListItemIcon>
+                <ListItemText primary="RECARGAS" primaryTypographyProps={{ fontWeight: 700 }} />
               </ListItemButton>
               <ListItemButton sx={drawerItemSx} onClick={() => navegar("/quien-tiene")}>
                 <ListItemIcon sx={drawerIconSx}><ManageSearchIcon /></ListItemIcon>
