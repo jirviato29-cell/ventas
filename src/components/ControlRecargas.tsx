@@ -209,20 +209,12 @@ const ControlRecargas: React.FC = () => {
             size="small" label={`Número de celular ${NOMBRE[compania]}`} value={fmtTel(telefono)}
             onChange={(e) => setTelefono(soloNumeros(e.target.value))}
             inputProps={{ inputMode: 'numeric' }} disabled={!elegido}
+            sx={{ gridColumn: '1 / -1', '& input': { fontWeight: 700, fontSize: 18 } }}
             error={!!telefono && telefono.length !== 10}
             helperText={telefono && telefono.length !== 10
               ? 'Deben ser 10 números'
               : elegido && !guardado ? 'Sin número guardado: escríbelo y se queda para la próxima' : undefined}
           />
-          <Button
-            variant="outlined" disabled={telefono.length !== 10}
-            onClick={() => navigator.clipboard.writeText(telefono)
-              .then(() => setAviso(`Número ${fmtTel(telefono)} copiado.`))
-              .catch(() => setError('No se pudo copiar el número.'))}
-            sx={{ height: 40 }}
-          >
-            Copiar número
-          </Button>
         </Box>
         {elegido && (
           <Typography sx={{ mt: 1.5, fontSize: 14, color: '#334155' }}>
@@ -276,7 +268,7 @@ const ControlRecargas: React.FC = () => {
                   <TableCell sx={{ fontWeight: 600 }}>
                     {aQuien(r)}
                     {r.telefono && (
-                      <Box sx={{ fontWeight: 400, color: '#475569', whiteSpace: 'nowrap' }}>{fmtTel(r.telefono)}</Box>
+                      <Box sx={{ fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>{fmtTel(r.telefono)}</Box>
                     )}
                   </TableCell>
                   <TableCell align="right">{pesos(r.deuda)}</TableCell>
