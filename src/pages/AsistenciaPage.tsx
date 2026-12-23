@@ -978,7 +978,7 @@ const VistaEmpleado: React.FC = () => {
             Por favor entra desde tu celular a:
           </Typography>
           <Typography variant="h6" fontWeight={700}>
-            https://atosistema.vercel.app
+            https://atosistema-omega.vercel.app
           </Typography>
           <Typography variant="caption" display="block" sx={{ mt: 2, color: "text.secondary" }}>
             Esto es para validar que estés físicamente en tu módulo con tu propia cámara y GPS.
