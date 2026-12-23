@@ -49,6 +49,8 @@ const ControlRecargas: React.FC = () => {
   const [monto, setMonto] = useState('2000');
   const [fecha, setFecha] = useState('');
   const [telefono, setTelefono] = useState('');
+  const [cambiandoTel, setCambiandoTel] = useState(false);
+  const [telNuevo, setTelNuevo] = useState('');
   const [verPagadas, setVerPagadas] = useState(false);
   const [porCancelar, setPorCancelar] = useState<Recarga | null>(null);
   const [altaPersona, setAltaPersona] = useState(false);
@@ -135,6 +137,18 @@ const ControlRecargas: React.FC = () => {
     );
   };
 
+  const guardarTelefono = async () => {
+    if (!elegido) return;
+    const ok = await accion(
+      () => axios.put(`${API}/telefono`, {
+        compania, telefono: telNuevo,
+        ...(tipo === 'modulo' ? { modulo_id: elegido.id } : { persona_id: elegido.id }),
+      }, { headers: authH() }),
+      `Número de ${elegido.nombre} cambiado a ${fmtTel(telNuevo)}.`,
+    );
+    if (ok) setCambiandoTel(false);
+  };
+
   const guardarPersona = async () => {
     const ok = await accion(
       () => axios.post(`${API}/personas`, {
@@ -152,7 +166,7 @@ const ControlRecargas: React.FC = () => {
 
   return (
     <Box>
-      {error && !altaPersona && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && !altaPersona && !cambiandoTel && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
       {aviso && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setAviso('')}>{aviso}</Alert>}
 
       <ToggleButtonGroup
@@ -208,7 +222,13 @@ const ControlRecargas: React.FC = () => {
           <TextField
             size="small" label={`Número de celular ${NOMBRE[compania]}`} value={fmtTel(telefono)}
             onChange={(e) => setTelefono(soloNumeros(e.target.value))}
-            inputProps={{ inputMode: 'numeric' }} disabled={!elegido}
+            inputProps={{ inputMode: 'numeric', readOnly: !!guardado }} disabled={!elegido}
+            InputProps={guardado ? {
+              endAdornment: (
+                <Button size="small" sx={{ minWidth: 0, color: '#64748b' }}
+                  onClick={() => { setError(''); setTelNuevo(''); setCambiandoTel(true); }}>Cambiar</Button>
+              ),
+            } : undefined}
             sx={{ gridColumn: '1 / -1', '& input': { fontWeight: 700, fontSize: 18 } }}
             error={!!telefono && telefono.length !== 10}
             helperText={telefono && telefono.length !== 10
@@ -310,6 +330,22 @@ const ControlRecargas: React.FC = () => {
             setPorCancelar(null);
             if (r) accion(() => axios.put(`${API}/${r.id}/cancelar`, {}, { headers: authH() }), 'Recarga quitada.');
           }}>Sí, quitar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={cambiandoTel} onClose={() => setCambiandoTel(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Cambiar número de {elegido?.nombre} ({NOMBRE[compania]})</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 2 }}>
+          {error && <Alert severity="error">{error}</Alert>}
+          <Typography fontSize={14}>Número actual: <b>{fmtTel(guardado)}</b></Typography>
+          <TextField size="small" label="Número nuevo" value={fmtTel(telNuevo)} sx={{ mt: 0.5 }}
+            onChange={(e) => setTelNuevo(soloNumeros(e.target.value))} inputProps={{ inputMode: 'numeric' }}
+            helperText="Las recargas que ya registraste conservan el número anterior." />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCambiandoTel(false)}>No cambiar</Button>
+          <Button variant="contained" onClick={guardarTelefono}
+            disabled={ocupado || telNuevo.length !== 10 || telNuevo === guardado}>Sí, cambiar</Button>
         </DialogActions>
       </Dialog>
 
