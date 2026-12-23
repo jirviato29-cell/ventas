@@ -20,14 +20,19 @@ interface Persona { id: number; nombre: string; modulo: string; porcentaje: numb
 interface Recarga {
   id: number; fecha: string; compania: Compania; modulo_id: number; modulo: string;
   persona_id: number | null; persona: string | null; deuda: number; recarga: number;
-  pagada_fecha: string | null;
+  telefono: string | null; pagada_fecha: string | null;
+}
+interface Telefono {
+  compania: Compania; modulo_id: number | null; persona_id: number | null; telefono: string;
 }
 interface Datos {
-  hoy: string; modulos: Modulo[]; personas: Persona[]; deben: Recarga[]; pagadas: Recarga[];
+  hoy: string; modulos: Modulo[]; personas: Persona[]; telefonos: Telefono[]; deben: Recarga[]; pagadas: Recarga[];
 }
 
 const NOMBRE: Record<Compania, string> = { telcel: 'Telcel', yovoy: 'YOVOY' };
 const aQuien = (r: Recarga) => (r.persona ? `${r.persona} (${r.modulo})` : r.modulo);
+const soloNumeros = (t: string) => t.replace(/\D/g, '').slice(0, 10);
+const fmtTel = (t: string) => t.replace(/^(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1-$2-$3-$4');
 const suma = (rs: Recarga[]) => rs.reduce((t, r) => t + r.deuda, 0);
 const mensajeError = (e: any) =>
   typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'No se pudo guardar. Intenta otra vez.';
@@ -43,6 +48,7 @@ const ControlRecargas: React.FC = () => {
   const [persona, setPersona] = useState<Persona | null>(null);
   const [monto, setMonto] = useState('2000');
   const [fecha, setFecha] = useState('');
+  const [telefono, setTelefono] = useState('');
   const [verPagadas, setVerPagadas] = useState(false);
   const [porCancelar, setPorCancelar] = useState<Recarga | null>(null);
   const [altaPersona, setAltaPersona] = useState(false);
@@ -63,6 +69,13 @@ const ControlRecargas: React.FC = () => {
   useEffect(() => { cargar(); }, [cargar]);
 
   const elegido = tipo === 'modulo' ? modulo : persona;
+  const guardado = elegido
+    ? datos?.telefonos.find((t) => t.compania === compania
+      && (tipo === 'modulo' ? t.modulo_id : t.persona_id) === elegido.id)?.telefono ?? ''
+    : '';
+  const elegidoId = elegido?.id;
+  // Al elegir módulo o persona sale el número que ya está guardado
+  useEffect(() => { setTelefono(guardado); }, [guardado, tipo, elegidoId, compania]);
   const esDelElegido = useCallback(
     (r: Recarga) => {
       if (!elegido) return true;
@@ -115,7 +128,7 @@ const ControlRecargas: React.FC = () => {
     if (!elegido || montoNum <= 0) return;
     accion(
       () => axios.post(`${API}/registrar`, {
-        compania, fecha, monto: montoNum,
+        compania, fecha, monto: montoNum, telefono: telefono || null,
         ...(tipo === 'modulo' ? { modulo_id: elegido.id } : { persona_id: elegido.id }),
       }, { headers: authH() }),
       `Listo: ${pesos(montoNum)} sumados a la deuda de ${elegido.nombre} (${NOMBRE[compania]}).`,
@@ -192,6 +205,24 @@ const ControlRecargas: React.FC = () => {
             onChange={(e) => setFecha(e.target.value)} InputLabelProps={{ shrink: true }}
             inputProps={{ max: datos.hoy }}
           />
+          <TextField
+            size="small" label={`Número de celular ${NOMBRE[compania]}`} value={fmtTel(telefono)}
+            onChange={(e) => setTelefono(soloNumeros(e.target.value))}
+            inputProps={{ inputMode: 'numeric' }} disabled={!elegido}
+            error={!!telefono && telefono.length !== 10}
+            helperText={telefono && telefono.length !== 10
+              ? 'Deben ser 10 números'
+              : elegido && !guardado ? 'Sin número guardado: escríbelo y se queda para la próxima' : undefined}
+          />
+          <Button
+            variant="outlined" disabled={telefono.length !== 10}
+            onClick={() => navigator.clipboard.writeText(telefono)
+              .then(() => setAviso(`Número ${fmtTel(telefono)} copiado.`))
+              .catch(() => setError('No se pudo copiar el número.'))}
+            sx={{ height: 40 }}
+          >
+            Copiar número
+          </Button>
         </Box>
         {elegido && (
           <Typography sx={{ mt: 1.5, fontSize: 14, color: '#334155' }}>
@@ -203,7 +234,7 @@ const ControlRecargas: React.FC = () => {
         )}
         <Button
           variant="contained" fullWidth onClick={registrar}
-          disabled={ocupado || !elegido || montoNum <= 0 || !fecha}
+          disabled={ocupado || !elegido || montoNum <= 0 || !fecha || (!!telefono && telefono.length !== 10)}
           sx={{ mt: 1.5, bgcolor: '#c2410c', fontWeight: 700, '&:hover': { bgcolor: '#9a3412' } }}
         >
           Sumar a la deuda
@@ -242,7 +273,12 @@ const ControlRecargas: React.FC = () => {
               {lista.map((r) => (
                 <TableRow key={r.id} hover>
                   <TableCell>{fmtFecha(r.fecha)}</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>{aQuien(r)}</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>
+                    {aQuien(r)}
+                    {r.telefono && (
+                      <Box sx={{ fontWeight: 400, color: '#475569', whiteSpace: 'nowrap' }}>{fmtTel(r.telefono)}</Box>
+                    )}
+                  </TableCell>
                   <TableCell align="right">{pesos(r.deuda)}</TableCell>
                   <TableCell>{r.pagada_fecha ? fmtFecha(r.pagada_fecha) : dias(r.fecha, datos.hoy)}</TableCell>
                   <TableCell align="right" sx={{ '& button': { minWidth: 0, px: 0.75 } }}>
