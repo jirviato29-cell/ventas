@@ -30,8 +30,12 @@ import { imprimirTicket } from '../utils/imprimirTicket';
 import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, esRegaloElegido, telefonoCalificaRegalo, REGALO_HIDROGEL, REGALOS_SOLO_EFECTIVO, pagoPermiteRegaloDe } from '../utils/promosBuenFin';
 import { calcComision } from '../utils/calcComision';
 import RecibosPanel from '../components/RecibosPanel';
-import AvanceMetaDia from '../components/AvanceMetaDia';
-import ContadorMetasCadenas from '../components/ContadorMetasCadenas';
+// Franjas de avance de meta ocultas a peticion de direccion (22 dic 2026):
+// la de accesorios (modulos) y la de activaciones (cadenas). Los componentes
+// siguen vivos; para regresarlas, descomentar estos dos imports, restaurar el
+// ternario de franjaAvance mas abajo y volver a leer refrescoAvance.
+// import AvanceMetaDia from '../components/AvanceMetaDia';
+// import ContadorMetasCadenas from '../components/ContadorMetasCadenas';
 import MiCheckinSemana from '../components/MiCheckinSemana';
 import MiSemanaPasada from '../components/MiSemanaPasada';
 import TiraAsistenciaSemana from '../components/TiraAsistenciaSemana';
@@ -310,8 +314,10 @@ const FormularioVentaMultiple = () => {
   const nombreModuloActual = (user?.modulo?.nombre || moduloLocal || '').trim().toLowerCase();
   const imeiObligatorio = true;
   const navigate = useNavigate();
-  // Sube tras cada venta registrada para que AvanceMetaDia recargue al instante.
-  const [refrescoAvance, setRefrescoAvance] = useState(0);
+  // Subia tras cada venta para que la franja de avance recargara al instante.
+  // Con las franjas ocultas ya nadie lo lee; se deja el setter para no tocar
+  // los puntos donde se dispara. Al regresar la franja: const [refrescoAvance, ...
+  const [, setRefrescoAvance] = useState(0);
   const [totalAccesorios, setTotalAccesorios] = useState(0);
   const [totalTelefonos, setTotalTelefonos] = useState(0);
   const [paginaAcc, setPaginaAcc] = useState(0);
@@ -1491,11 +1497,11 @@ const FormularioVentaMultiple = () => {
   // Franja de avance de meta: ancho completo arriba de la pestaña TICKET.
   // Una sola definicion para las dos vistas (asesor y encargado); Cadenas ve
   // en su lugar el contador de metas de activaciones de su tienda.
-  const franjaAvance = tabAsesor !== 0
-    ? null
-    : esCadenas
-      ? <ContadorMetasCadenas refrescar={refrescoAvance} usuarioId={user?.id} />
-      : <AvanceMetaDia refrescar={refrescoAvance} />;
+  // Oculta desde el 22 dic 2026. Antes era:
+  //   tabAsesor !== 0 ? null
+  //     : esCadenas ? <ContadorMetasCadenas refrescar={refrescoAvance} usuarioId={user?.id} />
+  //                 : <AvanceMetaDia refrescar={refrescoAvance} />
+  const franjaAvance: React.ReactNode = null;
 
   // ── Piezas del formulario compartidas por el diseño actual y el nuevo (BO) ──
   // Solo JSX: la lógica vive en los handlers de arriba; cada diseño las acomoda distinto.
