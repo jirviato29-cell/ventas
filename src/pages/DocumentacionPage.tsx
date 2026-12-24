@@ -14,6 +14,7 @@ const DocumentacionPage: React.FC = () => {
       <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b", mb: 0.5 }}>Documentación</Typography>
       <Typography sx={{ color: "#64748b", mb: 2 }}>
         Sube la INE por los dos lados, el contrato y la hoja de buró de cada plan que vendiste. También entrega los papeles en físico.
+        <br /><b>El contrato y la hoja de buró deben ser el PDF original de Telcel. No se aceptan fotos ni escaneos.</b>
       </Typography>
       <DocumentacionPlanes esAdmin={false} />
     </Container>
