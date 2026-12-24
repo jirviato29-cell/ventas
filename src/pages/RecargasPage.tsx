@@ -17,6 +17,7 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import axios from 'axios';
 import { Navigate } from 'react-router-dom';
 import ControlRecargas from '../components/ControlRecargas';
+import PendientesRecargas from '../components/PendientesRecargas';
 
 const API = "/api";
 const authH = () => ({ Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` });
@@ -145,21 +146,20 @@ const RecargasPage: React.FC = () => {
   const rol = localStorage.getItem('rol') ?? '';
   const esDireccion = rol === 'direccion';
   const [tab, setTab] = useState(0);
-  const [pendientes, setPendientes] = useState<RecargaItem[]>([]);
+  const [cantidadPend, setCantidadPend] = useState(0);
   const [revisadas, setRevisadas] = useState<RecargaItem[]>([]);
-  const [cargandoPend, setCargandoPend] = useState(false);
   const [cargandoRev, setCargandoRev] = useState(false);
 
+  // Solo el número de la pestaña; la lista la trae PendientesRecargas
   const cargarPendientes = useCallback(async () => {
-    setCargandoPend(true);
     try {
       const { data } = await axios.get<RecargaItem[]>(
         `${API}/direccion/recargas-pendientes`,
         { headers: authH() },
       );
-      setPendientes(data);
-    } finally {
-      setCargandoPend(false);
+      setCantidadPend(data.length);
+    } catch {
+      // sin número en la pestaña
     }
   }, []);
 
@@ -182,13 +182,10 @@ const RecargasPage: React.FC = () => {
   // 2️⃣ Guard de rol DESPUÉS de todos los hooks
   if (!esDireccion && rol !== 'admin') return <Navigate to="/" replace />;
 
-  const handleToggle = async (id: number, estaRevisada: boolean) => {
-    const endpoint = estaRevisada
-      ? `${API}/direccion/cortes/${id}/desmarcar-recarga-revisada`
-      : `${API}/direccion/cortes/${id}/marcar-recarga-revisada`;
+  // Quitar la palomita: el corte regresa a pendientes y la deuda vuelve
+  const quitarPalomita = async (id: number) => {
     try {
-      await axios.put(endpoint, {}, { headers: authH() });
-      // Recargar ambas listas para que el ítem se mueva
+      await axios.put(`${API}/direccion/cortes/${id}/desmarcar-recarga-revisada`, {}, { headers: authH() });
       await Promise.all([cargarPendientes(), cargarRevisadas()]);
     } catch {
       // silencioso — el ítem no se mueve si falla
@@ -221,7 +218,7 @@ const RecargasPage: React.FC = () => {
           label={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               Pendientes
-              {pendientes.length > 0 && (
+              {cantidadPend > 0 && (
                 <Box
                   component="span"
                   sx={{
@@ -229,7 +226,7 @@ const RecargasPage: React.FC = () => {
                     background: '#f97316', color: '#fff', fontSize: 10, fontWeight: 700,
                   }}
                 >
-                  {pendientes.length}
+                  {cantidadPend}
                 </Box>
               )}
             </Box>
@@ -239,7 +236,8 @@ const RecargasPage: React.FC = () => {
       </Tabs>}
 
       {tab === 0 && <ControlRecargas />}
-      {tab !== 0 && <Box
+      {tab === 1 && <PendientesRecargas onCantidad={setCantidadPend} onRevisado={cargarRevisadas} />}
+      {tab === 2 && <Box
         sx={{
           border: '1px solid #e2e8f0',
           borderRadius: 1,
@@ -247,22 +245,12 @@ const RecargasPage: React.FC = () => {
           overflow: 'hidden',
         }}
       >
-        {tab === 1 && (
-          <TablaRecargas
-            items={pendientes}
-            cargando={cargandoPend}
-            revisadas={false}
-            onToggle={handleToggle}
-          />
-        )}
-        {tab === 2 && (
           <TablaRecargas
             items={revisadas}
             cargando={cargandoRev}
             revisadas={true}
-            onToggle={handleToggle}
+            onToggle={quitarPalomita}
           />
-        )}
       </Box>}
     </Box>
   );
