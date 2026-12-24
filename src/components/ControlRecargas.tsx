@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import HistorialRecargas, { Movimiento } from './HistorialRecargas';
 import {
   Alert, Autocomplete, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogTitle, MenuItem, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField,
@@ -20,17 +21,17 @@ interface Persona { id: number; nombre: string; modulo: string; porcentaje: numb
 interface Recarga {
   id: number; fecha: string; compania: Compania; modulo_id: number; modulo: string;
   persona_id: number | null; persona: string | null; deuda: number; recarga: number;
-  telefono: string | null; pagada_fecha: string | null;
+  telefono: string | null; concepto: string | null; pagada_fecha: string | null;
 }
 interface Telefono {
   compania: Compania; modulo_id: number | null; persona_id: number | null; telefono: string;
 }
 interface Datos {
-  hoy: string; modulos: Modulo[]; personas: Persona[]; telefonos: Telefono[]; deben: Recarga[]; pagadas: Recarga[];
+  hoy: string; saldos: Record<Compania, number | null>; modulos: Modulo[]; personas: Persona[]; telefonos: Telefono[]; deben: Recarga[]; pagadas: Recarga[];
 }
 
 const NOMBRE: Record<Compania, string> = { telcel: 'Telcel', yovoy: 'YOVOY' };
-const aQuien = (r: Recarga) => (r.persona ? `${r.persona} (${r.modulo})` : r.modulo);
+const aQuien = (r: Recarga) => (r.persona || r.concepto ? `${r.persona ?? r.concepto} (${r.modulo})` : r.modulo);
 const soloNumeros = (t: string) => t.replace(/\D/g, '').slice(0, 10);
 const fmtTel = (t: string) => t.replace(/^(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1-$2-$3-$4');
 const suma = (rs: Recarga[]) => rs.reduce((t, r) => t + r.deuda, 0);
@@ -43,7 +44,7 @@ const ControlRecargas: React.FC = () => {
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [compania, setCompania] = useState<Compania>('telcel');
-  const [tipo, setTipo] = useState<'modulo' | 'persona'>('modulo');
+  const [tipo, setTipo] = useState<'modulo' | 'persona' | 'interna'>('modulo');
   const [modulo, setModulo] = useState<Modulo | null>(null);
   const [persona, setPersona] = useState<Persona | null>(null);
   const [monto, setMonto] = useState('2000');
@@ -51,7 +52,13 @@ const ControlRecargas: React.FC = () => {
   const [telefono, setTelefono] = useState('');
   const [cambiandoTel, setCambiandoTel] = useState(false);
   const [telNuevo, setTelNuevo] = useState('');
-  const [verPagadas, setVerPagadas] = useState(false);
+  const [vista, setVista] = useState<'deben' | 'pagadas' | 'historial'>('deben');
+  const [historial, setHistorial] = useState<Movimiento[] | null>(null);
+  const [concepto, setConcepto] = useState('');
+  const [masSaldo, setMasSaldo] = useState(false);
+  const [saldoMonto, setSaldoMonto] = useState('');
+  const [saldoFecha, setSaldoFecha] = useState('');
+  const [quitarSaldo, setQuitarSaldo] = useState<Movimiento | null>(null);
   const [porCancelar, setPorCancelar] = useState<Recarga | null>(null);
   const [altaPersona, setAltaPersona] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState('');
@@ -70,17 +77,28 @@ const ControlRecargas: React.FC = () => {
 
   useEffect(() => { cargar(); }, [cargar]);
 
-  const elegido = tipo === 'modulo' ? modulo : persona;
+  // Se vuelve a pedir cada vez que cambian los datos, para que el saldo siempre cuadre
+  useEffect(() => {
+    if (vista !== 'historial' || !datos) return undefined;
+    let vigente = true;
+    axios.get<Movimiento[]>(`${API}/historial`, { params: { compania }, headers: authH() })
+      .then(({ data }) => { if (vigente) setHistorial(data); })
+      .catch(() => { if (vigente) setError('No se pudo cargar el historial.'); });
+    return () => { vigente = false; };
+  }, [vista, compania, datos]);
+
+  const elegido = tipo === 'persona' ? persona : modulo;
+  const verPagadas = vista === 'pagadas';
   const guardado = elegido
     ? datos?.telefonos.find((t) => t.compania === compania
-      && (tipo === 'modulo' ? t.modulo_id : t.persona_id) === elegido.id)?.telefono ?? ''
+      && (tipo === 'persona' ? t.persona_id : t.modulo_id) === elegido.id)?.telefono ?? ''
     : '';
   const elegidoId = elegido?.id;
   // Al elegir módulo o persona sale el número que ya está guardado
   useEffect(() => { setTelefono(guardado); }, [guardado, tipo, elegidoId, compania]);
   const esDelElegido = useCallback(
-    (r: Recarga) => {
-      if (!elegido) return true;
+    (r: { modulo_id?: number; persona_id?: number | null }) => {
+      if (!elegido || tipo === 'interna') return true;
       return tipo === 'persona'
         ? r.persona_id === elegido.id
         : r.persona_id === null && r.modulo_id === elegido.id;
@@ -121,6 +139,8 @@ const ControlRecargas: React.FC = () => {
   }
 
   const montoNum = Number(monto) || 0;
+  const saldo = datos.saldos[compania];
+  const interna = tipo === 'interna';
   const debeHoy = elegido ? suma(deCompania.filter(esDelElegido)) : 0;
   const recibe = tipo === 'persona' && persona
     ? Math.round(montoNum * (100 + persona.porcentaje)) / 100
@@ -128,12 +148,16 @@ const ControlRecargas: React.FC = () => {
 
   const registrar = () => {
     if (!elegido || montoNum <= 0) return;
+    const listo = interna
+      ? `Listo: recarga interna de ${pesos(montoNum)} registrada (${NOMBRE[compania]}).`
+      : `Listo: ${pesos(montoNum)} sumados a la deuda de ${elegido.nombre} (${NOMBRE[compania]}).`;
     accion(
       () => axios.post(`${API}/registrar`, {
         compania, fecha, monto: montoNum, telefono: telefono || null,
-        ...(tipo === 'modulo' ? { modulo_id: elegido.id } : { persona_id: elegido.id }),
+        ...(tipo === 'persona' ? { persona_id: elegido.id } : { modulo_id: elegido.id }),
+        ...(interna ? { interna: true, concepto } : {}),
       }, { headers: authH() }),
-      `Listo: ${pesos(montoNum)} sumados a la deuda de ${elegido.nombre} (${NOMBRE[compania]}).`,
+      listo,
     );
   };
 
@@ -142,11 +166,20 @@ const ControlRecargas: React.FC = () => {
     const ok = await accion(
       () => axios.put(`${API}/telefono`, {
         compania, telefono: telNuevo,
-        ...(tipo === 'modulo' ? { modulo_id: elegido.id } : { persona_id: elegido.id }),
+        ...(tipo === 'persona' ? { persona_id: elegido.id } : { modulo_id: elegido.id }),
       }, { headers: authH() }),
       `Número de ${elegido.nombre} cambiado a ${fmtTel(telNuevo)}.`,
     );
     if (ok) setCambiandoTel(false);
+  };
+
+  const guardarSaldo = async () => {
+    const ok = await accion(
+      () => axios.post(`${API}/saldo`, { compania, fecha: saldoFecha, monto: Number(saldoMonto) },
+        { headers: authH() }),
+      `Saldo ${NOMBRE[compania]}: se agregaron ${pesos(Number(saldoMonto))}.`,
+    );
+    if (ok) setMasSaldo(false);
   };
 
   const guardarPersona = async () => {
@@ -166,7 +199,7 @@ const ControlRecargas: React.FC = () => {
 
   return (
     <Box>
-      {error && !altaPersona && !cambiandoTel && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
+      {error && !altaPersona && !cambiandoTel && !masSaldo && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
       {aviso && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setAviso('')}>{aviso}</Alert>}
 
       <ToggleButtonGroup
@@ -180,6 +213,19 @@ const ControlRecargas: React.FC = () => {
         ))}
       </ToggleButtonGroup>
 
+      <Paper variant="outlined" sx={{ p: 2, mb: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Box sx={{ flex: 1, minWidth: 180 }}>
+          <Typography fontSize={13} color="#475569">Saldo en el teléfono principal {NOMBRE[compania]}</Typography>
+          <Typography fontSize={26} fontWeight={700} lineHeight={1.2}
+            color={saldo !== null && saldo < 0 ? '#b91c1c' : '#0f172a'}>
+            {saldo === null ? 'Sin registrar' : pesos(saldo)}
+          </Typography>
+        </Box>
+        <Button variant="outlined" onClick={() => {
+          setError(''); setSaldoMonto(''); setSaldoFecha(datos.hoy); setMasSaldo(true);
+        }}>{saldo === null ? 'Poner saldo inicial' : 'Agregar saldo'}</Button>
+      </Paper>
+
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Typography fontWeight={700} fontSize={14} sx={{ mb: 1.5 }}>
           Registrar recarga {NOMBRE[compania]}
@@ -190,10 +236,11 @@ const ControlRecargas: React.FC = () => {
           >
             <ToggleButton value="modulo">Módulo</ToggleButton>
             <ToggleButton value="persona">Persona</ToggleButton>
+            <ToggleButton value="interna">Interna</ToggleButton>
           </ToggleButtonGroup>
-          {tipo === 'modulo' ? (
+          {tipo !== 'persona' ? (
             <Autocomplete
-              key="modulo" size="small" options={datos.modulos.filter((m) => m.nombre !== 'BO')} value={modulo}
+              key="modulo" size="small" options={datos.modulos.filter((m) => interna || m.nombre !== 'BO')} value={modulo}
               getOptionLabel={(o) => o.nombre} isOptionEqualToValue={(a, b) => a.id === b.id}
               onChange={(_, v) => setModulo(v)}
               renderInput={(p) => <TextField {...p} label="Elige el módulo" />}
@@ -210,8 +257,15 @@ const ControlRecargas: React.FC = () => {
               <Button size="small" onClick={() => { setError(''); setAltaPersona(true); }}>Nueva</Button>
             </Box>
           )}
+          {interna && (
+            <TextField
+              size="small" label="¿Para qué es?" placeholder="Teléfono del módulo, chips…" value={concepto}
+              onChange={(e) => setConcepto(e.target.value)} inputProps={{ maxLength: 80 }}
+              sx={{ gridColumn: '1 / -1' }}
+            />
+          )}
           <TextField
-            size="small" type="number" label="Monto a pagar" value={monto}
+            size="small" type="number" label={interna ? 'Monto de la recarga' : 'Monto a pagar'} value={monto}
             onChange={(e) => setMonto(e.target.value)} inputProps={{ min: 1, step: 'any' }}
           />
           <TextField
@@ -233,10 +287,15 @@ const ControlRecargas: React.FC = () => {
             error={!!telefono && telefono.length !== 10}
             helperText={telefono && telefono.length !== 10
               ? 'Deben ser 10 números'
-              : elegido && !guardado ? 'Sin número guardado: escríbelo y se queda para la próxima' : undefined}
+              : elegido && !guardado && !interna ? 'Sin número guardado: escríbelo y se queda para la próxima' : undefined}
           />
         </Box>
-        {elegido && (
+        {interna && (
+          <Typography sx={{ mt: 1.5, fontSize: 14, color: '#334155' }}>
+            Baja el saldo, pero no se le cobra a nadie.
+          </Typography>
+        )}
+        {elegido && !interna && (
           <Typography sx={{ mt: 1.5, fontSize: 14, color: '#334155' }}>
             {elegido.nombre} debe {pesos(debeHoy)}. Con esta recarga: <b>{pesos(debeHoy + montoNum)}</b>.
             {recibe !== montoNum && persona && (
@@ -246,27 +305,34 @@ const ControlRecargas: React.FC = () => {
         )}
         <Button
           variant="contained" fullWidth onClick={registrar}
-          disabled={ocupado || !elegido || montoNum <= 0 || !fecha || (!!telefono && telefono.length !== 10)}
+          disabled={ocupado || !elegido || montoNum <= 0 || !fecha || (!!telefono && telefono.length !== 10)
+            || (interna && !concepto.trim())}
           sx={{ mt: 1.5, bgcolor: '#c2410c', fontWeight: 700, '&:hover': { bgcolor: '#9a3412' } }}
         >
-          Sumar a la deuda
+          {interna ? 'Registrar recarga interna' : 'Sumar a la deuda'}
         </Button>
       </Paper>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
         <ToggleButtonGroup
-          exclusive size="small" value={verPagadas ? 'pagadas' : 'deben'}
-          onChange={(_, v) => v && setVerPagadas(v === 'pagadas')}
+          exclusive size="small" value={vista}
+          onChange={(_, v) => { if (v) { setHistorial(null); setVista(v); } }}
         >
           <ToggleButton value="deben">Deben</ToggleButton>
           <ToggleButton value="pagadas">Pagadas</ToggleButton>
+          <ToggleButton value="historial">Historial</ToggleButton>
         </ToggleButtonGroup>
         <Typography sx={{ ml: 'auto', fontSize: 14, fontWeight: 700 }}>
-          {elegido ? elegido.nombre : 'Todos'}{!verPagadas && `: ${pesos(suma(lista))}`}
+          {elegido && !interna ? elegido.nombre : 'Todos'}{vista === 'deben' && `: ${pesos(suma(lista))}`}
         </Typography>
       </Box>
       <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
-        {lista.length === 0 ? (
+        {vista === 'historial' ? (
+          <HistorialRecargas
+            movimientos={historial && historial.filter((m) => !elegido || interna || esDelElegido(m))}
+            onQuitarSaldo={setQuitarSaldo}
+          />
+        ) : lista.length === 0 ? (
           <Typography sx={{ py: 3, textAlign: 'center', color: '#64748b', fontSize: 14 }}>
             {verPagadas ? 'No hay recargas pagadas.' : 'Nadie debe recargas aquí.'}
           </Typography>
@@ -329,6 +395,43 @@ const ControlRecargas: React.FC = () => {
             const r = porCancelar;
             setPorCancelar(null);
             if (r) accion(() => axios.put(`${API}/${r.id}/cancelar`, {}, { headers: authH() }), 'Recarga quitada.');
+          }}>Sí, quitar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={masSaldo} onClose={() => setMasSaldo(false)} fullWidth maxWidth="xs">
+        <DialogTitle>{saldo === null ? 'Saldo inicial' : 'Agregar saldo'} {NOMBRE[compania]}</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 2 }}>
+          {error && <Alert severity="error">{error}</Alert>}
+          <TextField size="small" type="number" sx={{ mt: 1 }} value={saldoMonto}
+            label={saldo === null ? '¿Cuánto saldo hay ahorita?' : 'Saldo que entró al teléfono'}
+            onChange={(e) => setSaldoMonto(e.target.value)} inputProps={{ min: 1, step: 'any' }}
+            helperText={saldo !== null && Number(saldoMonto) > 0
+              ? `Quedarían ${pesos(saldo + Number(saldoMonto))}` : undefined} />
+          <TextField size="small" type="date" label="Fecha" value={saldoFecha} InputLabelProps={{ shrink: true }}
+            onChange={(e) => setSaldoFecha(e.target.value)} inputProps={{ max: datos.hoy }} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setMasSaldo(false)}>Cancelar</Button>
+          <Button variant="contained" onClick={guardarSaldo}
+            disabled={ocupado || !(Number(saldoMonto) > 0) || !saldoFecha}>Guardar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!quitarSaldo} onClose={() => setQuitarSaldo(null)}>
+        <DialogTitle>¿Quitar este movimiento?</DialogTitle>
+        <DialogContent>
+          {quitarSaldo && `${quitarSaldo.tipo === 'interna' ? 'Recarga interna' : 'Saldo agregado'} de ${pesos(quitarSaldo.monto)} del ${fmtFecha(quitarSaldo.fecha)}.`}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setQuitarSaldo(null)}>No</Button>
+          <Button color="error" onClick={() => {
+            const m = quitarSaldo;
+            setQuitarSaldo(null);
+            if (m) {
+              accion(() => axios.put(`${API}/${m.tipo === 'interna' ? '' : 'saldo/'}${m.id}/cancelar`, {},
+                { headers: authH() }), 'Movimiento quitado.');
+            }
           }}>Sí, quitar</Button>
         </DialogActions>
       </Dialog>
