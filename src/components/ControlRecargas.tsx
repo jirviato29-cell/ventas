@@ -20,7 +20,7 @@ interface Modulo { id: number; nombre: string }
 interface Persona { id: number; nombre: string; modulo: string; porcentaje: number }
 interface Recarga {
   id: number; fecha: string; compania: Compania; modulo_id: number; modulo: string;
-  persona_id: number | null; persona: string | null; deuda: number; recarga: number;
+  persona_id: number | null; persona: string | null; deuda: number; abonado: number; en_corte: boolean; recarga: number;
   telefono: string | null; concepto: string | null; pagada_fecha: string | null;
 }
 interface Telefono {
@@ -34,7 +34,7 @@ const NOMBRE: Record<Compania, string> = { telcel: 'Telcel', yovoy: 'YOVOY' };
 const aQuien = (r: Recarga) => (r.persona || r.concepto ? `${r.persona ?? r.concepto} (${r.modulo})` : r.modulo);
 const soloNumeros = (t: string) => t.replace(/\D/g, '').slice(0, 10);
 const fmtTel = (t: string) => t.replace(/^(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1-$2-$3-$4');
-const suma = (rs: Recarga[]) => rs.reduce((t, r) => t + r.deuda, 0);
+const suma = (rs: Recarga[]) => rs.reduce((t, r) => t + r.deuda - r.abonado, 0);
 const mensajeError = (e: any) =>
   typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'No se pudo guardar. Intenta otra vez.';
 
@@ -357,10 +357,15 @@ const ControlRecargas: React.FC = () => {
                       <Box sx={{ fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>{fmtTel(r.telefono)}</Box>
                     )}
                   </TableCell>
-                  <TableCell align="right">{pesos(r.deuda)}</TableCell>
+                  <TableCell align="right">
+                    {pesos(r.pagada_fecha ? r.deuda : r.deuda - r.abonado)}
+                    {!r.pagada_fecha && r.abonado > 0 && (
+                      <Box sx={{ color: '#15803d', whiteSpace: 'nowrap' }}>Abonó {pesos(r.abonado)}</Box>
+                    )}
+                  </TableCell>
                   <TableCell>{r.pagada_fecha ? fmtFecha(r.pagada_fecha) : dias(r.fecha, datos.hoy)}</TableCell>
                   <TableCell align="right" sx={{ '& button': { minWidth: 0, px: 0.75 } }}>
-                    {r.pagada_fecha ? (
+                    {r.pagada_fecha && r.en_corte ? 'En corte' : r.pagada_fecha ? (
                       <Button size="small" disabled={ocupado} onClick={() => accion(
                         () => axios.put(`${API}/${r.id}/no-pagada`, {}, { headers: authH() }),
                         'La recarga regresó a la deuda.',
@@ -369,9 +374,10 @@ const ControlRecargas: React.FC = () => {
                       <>
                         <Button size="small" color="success" disabled={ocupado} onClick={() => accion(
                           () => axios.put(`${API}/${r.id}/pagada`, {}, { headers: authH() }),
-                          `${aQuien(r)} pagó ${pesos(r.deuda)}.`,
+                          `${aQuien(r)} pagó ${pesos(r.deuda - r.abonado)}.`,
                         )}>Pagada</Button>
-                        <Button size="small" color="error" disabled={ocupado} onClick={() => setPorCancelar(r)}>
+                        <Button size="small" color="error" disabled={ocupado || r.abonado > 0}
+                          onClick={() => setPorCancelar(r)}>
                           Quitar
                         </Button>
                       </>
