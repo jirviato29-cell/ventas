@@ -6,6 +6,7 @@ import {
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
+import PrintIcon from "@mui/icons-material/Print";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import axios from "axios";
@@ -21,6 +22,14 @@ interface Documento {
   url: string | null;
   motivo_rechazo: string | null;
   subido_at: string;
+}
+
+interface Formatos {
+  error: string | null;
+  nombre?: string;
+  observacion?: string;
+  con_equipo?: boolean;
+  avisos?: string[];
 }
 
 type Palomita = "documentos" | "fisico" | "cad";
@@ -49,6 +58,8 @@ export interface PlanDocumentacion {
   vendedor: string | null;
   modulo: string | null;
   documentos: Record<string, Documento | undefined>;
+  /** Formatos del CAD llenados con el contrato. Solo administración; null = sin contrato o aún sin leer. */
+  formatos: Formatos | null;
   /** Fecha en que administración puso cada palomita; null = sin palomita. */
   palomitas: Record<Palomita, string | null>;
 }
@@ -144,6 +155,26 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onListo, onEditar, onEl
       }
     });
 
+  // La pestaña se abre antes de pedir el PDF; si no, el navegador la bloquea como ventana emergente
+  const abrirFormato = async (plan: PlanDocumentacion, cual: "recepcion" | "recibo") => {
+    const ventana = window.open("", "_blank");
+    setError(null);
+    try {
+      const r = await fetch(`${API_DOCUMENTACION}/${plan.id}/formato/${cual}`, { headers: authH() });
+      if (!r.ok) {
+        const detalle = (await r.json().catch(() => null))?.detail;
+        throw new Error(typeof detalle === "string" ? detalle : "No se pudo hacer el formato.");
+      }
+      const url = URL.createObjectURL(await r.blob());
+      if (ventana) ventana.location.href = url;
+      else window.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
+    } catch (e: any) {
+      ventana?.close();
+      setError(e?.message || "No se pudo hacer el formato.");
+    }
+  };
+
   const regresar = () => {
     if (!regresando) return;
     const { plan, tipo } = regresando;
@@ -232,6 +263,39 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onListo, onEditar, onEl
     );
   };
 
+  const renderFormatos = (p: PlanDocumentacion) => {
+    const f = p.formatos;
+    if (!f) return null;
+    return (
+      <Box sx={{ mt: 1.5, pt: 1.5, borderTop: "1px solid #e2e8f0" }}>
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 14 }}>Formatos para el CAD</Typography>
+          {!f.error && (
+            <>
+              <Button size="small" variant="contained" startIcon={<PrintIcon />} onClick={() => abrirFormato(p, "recepcion")}>
+                Recepción de expedientes
+              </Button>
+              {f.con_equipo && (
+                <Button size="small" variant="contained" startIcon={<PrintIcon />} onClick={() => abrirFormato(p, "recibo")}>
+                  Recibo de equipo
+                </Button>
+              )}
+              <Typography sx={{ fontSize: 14, color: "#475569" }}>
+                {f.nombre} · <b>{f.observacion}</b>
+              </Typography>
+            </>
+          )}
+        </Box>
+        {f.error && <Alert severity="warning" sx={{ mt: 1 }}>No se pudieron hacer: {f.error}.</Alert>}
+        {(f.avisos ?? []).length > 0 && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {(f.avisos ?? []).map((a) => <Box key={a}>{a}.</Box>)}
+          </Alert>
+        )}
+      </Box>
+    );
+  };
+
   const renderPlan = (p: PlanDocumentacion) => {
     const n = buenos(p);
     const completo = n === DOCUMENTOS.length;
@@ -278,6 +342,7 @@ const DocumentacionPlanes: React.FC<Props> = ({ esAdmin, onListo, onEditar, onEl
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(4, 1fr)" }, gap: 1.5 }}>
           {DOCUMENTOS.map((d) => renderDocumento(p, d))}
         </Box>
+        {esAdmin && renderFormatos(p)}
         {/* Las 3 palomitas: administración las pone; el vendedor solo las ve */}
         <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: { xs: 0.5, md: 3 }, mt: 1.5, pt: 1, borderTop: "1px solid #e2e8f0" }}>
           {PALOMITAS.map(({ cual, nombre }) => {
