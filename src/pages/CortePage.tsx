@@ -36,6 +36,7 @@ import { Navigate } from 'react-router-dom';
 import { obtenerRolDesdeToken } from '../components/Token';
 import { agruparPagoMixto } from '../utils/pagoMixto';
 import { calcComisionTelefono } from '../utils/calcComision';
+import PagosMayoreo, { leerPagos } from '../components/PagosMayoreo';
 
 const HOY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
@@ -839,15 +840,19 @@ const CortePage = () => {
             <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#FF6600', letterSpacing: 0.5, mb: 0.5 }}>
               RECARGAS MAYOREO
             </Typography>
+            {esHoy && (
+              <PagosMayoreo para={mayoreoParaQuien}
+                onChange={(cantidad, para) => { setMayoreo(cantidad); setMayoreoParaQuien(para); }} />
+            )}
             <TextField label="Cantidad" type="number" value={mayoreo}
               onChange={(e) => setMayoreo(e.target.value)}
-              fullWidth margin="dense" size="small" disabled={soloLectura}
+              fullWidth margin="dense" size="small" disabled={soloLectura || leerPagos(mayoreoParaQuien) !== null}
               inputProps={{ min: 0 }}
               InputProps={{ startAdornment: <InputAdornment position="start"><LocalOfferIcon fontSize="small" /></InputAdornment> }}
               sx={lightFieldSx} />
             <TextField label="Para quién" value={mayoreoParaQuien}
               onChange={(e) => setMayoreoParaQuien(e.target.value)}
-              fullWidth margin="dense" size="small" disabled={soloLectura}
+              fullWidth margin="dense" size="small" disabled={soloLectura || leerPagos(mayoreoParaQuien) !== null}
               InputProps={{ startAdornment: <InputAdornment position="start"><PersonIcon fontSize="small" /></InputAdornment> }}
               sx={lightFieldSx} />
           </Box>
