@@ -22,7 +22,7 @@ const nombre = (m: Movimiento) => {
 
 const HistorialRecargas: React.FC<{
   movimientos: Movimiento[] | null;
-  onQuitarSaldo: (m: Movimiento) => void;
+  onQuitarSaldo?: (m: Movimiento) => void;
 }> = ({ movimientos, onQuitarSaldo }) => {
   if (!movimientos) {
     return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress size={28} /></Box>;
@@ -70,7 +70,7 @@ const HistorialRecargas: React.FC<{
                   ? fmtFecha(m.pagada_fecha)
                   : <b style={{ color: '#b45309' }}>Debe</b>)}
                 {m.tipo === 'interna' && 'Interna'}
-                {(m.tipo === 'interna' || m.tipo === 'saldo') && (
+                {onQuitarSaldo && (m.tipo === 'interna' || m.tipo === 'saldo') && (
                   <Button size="small" color="error" sx={{ minWidth: 0, px: 0.75 }} onClick={() => onQuitarSaldo(m)}>
                     Quitar
                   </Button>

@@ -17,6 +17,7 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import axios from 'axios';
 import { Navigate } from 'react-router-dom';
 import ControlRecargas from '../components/ControlRecargas';
+import HistorialGeneral from '../components/HistorialGeneral';
 import PendientesRecargas from '../components/PendientesRecargas';
 
 const API = "/api";
@@ -145,7 +146,7 @@ const RecargasPage: React.FC = () => {
   // 1️⃣ TODOS los hooks primero — sin excepción
   const rol = localStorage.getItem('rol') ?? '';
   const esDireccion = rol === 'direccion';
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState('control');
   const [cantidadPend, setCantidadPend] = useState(0);
   const [revisadas, setRevisadas] = useState<RecargaItem[]>([]);
   const [cargandoRev, setCargandoRev] = useState(false);
@@ -203,9 +204,10 @@ const RecargasPage: React.FC = () => {
       </Box>
 
       {/* Tabs internos: revisar las recargas de los cortes es solo de dirección */}
-      {esDireccion && <Tabs
+      <Tabs
         value={tab}
         onChange={(_, v) => setTab(v)}
+        variant="scrollable"
         sx={{
           mb: 1,
           '& .MuiTab-root': { fontSize: 12, fontWeight: 700, minHeight: 36, padding: '6px 16px' },
@@ -213,8 +215,10 @@ const RecargasPage: React.FC = () => {
           '& .MuiTabs-indicator': { backgroundColor: '#f97316' },
         }}
       >
-        <Tab label="Control" />
-        <Tab
+        <Tab value="control" label="Control" />
+        <Tab value="historial" label="Historial" />
+        {esDireccion && <Tab
+          value="pendientes"
           label={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               Pendientes
@@ -231,13 +235,14 @@ const RecargasPage: React.FC = () => {
               )}
             </Box>
           }
-        />
-        <Tab label="Revisadas" />
-      </Tabs>}
+        />}
+        {esDireccion && <Tab value="revisadas" label="Revisadas" />}
+      </Tabs>
 
-      {tab === 0 && <ControlRecargas />}
-      {tab === 1 && <PendientesRecargas onCantidad={setCantidadPend} onRevisado={cargarRevisadas} />}
-      {tab === 2 && <Box
+      {tab === 'control' && <ControlRecargas />}
+      {tab === 'historial' && <HistorialGeneral />}
+      {tab === 'pendientes' && <PendientesRecargas onCantidad={setCantidadPend} onRevisado={cargarRevisadas} />}
+      {tab === 'revisadas' && <Box
         sx={{
           border: '1px solid #e2e8f0',
           borderRadius: 1,
