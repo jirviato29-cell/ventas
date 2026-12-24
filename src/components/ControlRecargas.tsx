@@ -20,7 +20,7 @@ interface Modulo { id: number; nombre: string }
 interface Persona { id: number; nombre: string; modulo: string; porcentaje: number }
 interface Recarga {
   id: number; fecha: string; compania: Compania; modulo_id: number; modulo: string;
-  persona_id: number | null; persona: string | null; deuda: number; abonado: number; en_corte: boolean; recarga: number;
+  persona_id: number | null; persona: string | null; deuda: number; abonado: number; por_revisar: number; en_corte: boolean; recarga: number;
   telefono: string | null; concepto: string | null; pagada_fecha: string | null;
 }
 interface Telefono {
@@ -349,7 +349,7 @@ const ControlRecargas: React.FC = () => {
             </TableHead>
             <TableBody>
               {lista.map((r) => (
-                <TableRow key={r.id} hover>
+                <TableRow key={r.id} hover sx={{ bgcolor: r.por_revisar > 0 ? '#fef9c3' : undefined }}>
                   <TableCell>{fmtFecha(r.fecha)}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>
                     {aQuien(r)}
@@ -362,10 +362,14 @@ const ControlRecargas: React.FC = () => {
                     {!r.pagada_fecha && r.abonado > 0 && (
                       <Box sx={{ color: '#15803d', whiteSpace: 'nowrap' }}>Abonó {pesos(r.abonado)}</Box>
                     )}
+                    {r.por_revisar > 0 && (
+                      <Box sx={{ color: '#854d0e', whiteSpace: 'nowrap' }}>En corte {pesos(r.por_revisar)}</Box>
+                    )}
                   </TableCell>
                   <TableCell>{r.pagada_fecha ? fmtFecha(r.pagada_fecha) : dias(r.fecha, datos.hoy)}</TableCell>
                   <TableCell align="right" sx={{ '& button': { minWidth: 0, px: 0.75 } }}>
-                    {r.pagada_fecha && r.en_corte ? 'En corte' : r.pagada_fecha ? (
+                    {r.por_revisar > 0 ? <b style={{ color: '#854d0e' }}>Falta revisar</b>
+                      : r.pagada_fecha && r.en_corte ? 'Revisada' : r.pagada_fecha ? (
                       <Button size="small" disabled={ocupado} onClick={() => accion(
                         () => axios.put(`${API}/${r.id}/no-pagada`, {}, { headers: authH() }),
                         'La recarga regresó a la deuda.',

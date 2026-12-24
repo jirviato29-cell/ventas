@@ -7,6 +7,7 @@ export interface Movimiento {
   id: number; tipo: 'recarga' | 'interna' | 'saldo' | 'inicial'; fecha: string; monto: number;
   saldo: number | null; modulo_id?: number; modulo?: string; persona_id?: number | null;
   persona?: string | null; concepto?: string | null; telefono?: string | null; pagada_fecha?: string | null;
+  falta_revisar?: boolean;
 }
 
 const pesos = (n: number) => `$${n.toLocaleString('es-MX', { maximumFractionDigits: 2 })}`;
@@ -50,7 +51,7 @@ const HistorialRecargas: React.FC<{
           return (
             <TableRow
               key={`${entra ? 's' : 'r'}${m.id}`}
-              sx={{ bgcolor: entra ? '#dbeafe' : m.pagada_fecha ? '#dcfce7' : undefined }}
+              sx={{ bgcolor: entra ? '#dbeafe' : m.falta_revisar ? '#fef9c3' : m.pagada_fecha ? '#dcfce7' : undefined }}
             >
               <TableCell>{fmtFecha(m.fecha)}</TableCell>
               <TableCell sx={{ fontWeight: 600 }}>
@@ -63,7 +64,9 @@ const HistorialRecargas: React.FC<{
                 {entra ? '+' : '-'}{pesos(m.monto)}
               </TableCell>
               <TableCell>
-                {m.tipo === 'recarga' && (m.pagada_fecha
+                {m.tipo === 'recarga' && (m.falta_revisar
+                  ? <b style={{ color: '#854d0e' }}>Falta revisar</b>
+                  : m.pagada_fecha
                   ? fmtFecha(m.pagada_fecha)
                   : <b style={{ color: '#b45309' }}>Debe</b>)}
                 {m.tipo === 'interna' && 'Interna'}
