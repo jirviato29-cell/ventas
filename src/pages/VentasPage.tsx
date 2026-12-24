@@ -27,6 +27,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PLANES_CASCADA } from '../data/planesCascada';
 import { usaDisenoNuevo } from '../data/modulosDisenoNuevo';
 import { imprimirTicket } from '../utils/imprimirTicket';
+import FranjaRecargas from '../components/FranjaRecargas';
 import { calcularPromos, etiquetaPromo, normClave, PromoActiva, MICA_GRATIS, CLAVE_MICA_GRATIS, PROMOS_APARTE, esMicaGratis, REGALO_PAYJOY, REGALO_CONTADO, PRECIO_MIN_REGALO_CONTADO, REGALOS_ELEGIDOS, NOMBRE_REGALO, esTipoVentaPayjoy, esRegaloDe, esRegaloElegido, telefonoCalificaRegalo, REGALO_HIDROGEL, REGALOS_SOLO_EFECTIVO, pagoPermiteRegaloDe } from '../utils/promosBuenFin';
 import { calcComision } from '../utils/calcComision';
 import RecibosPanel from '../components/RecibosPanel';
@@ -3251,6 +3252,7 @@ const FormularioVentaMultiple = () => {
         , tabsSlot)}
 
         {franjaAvance}
+        {tabAsesor === 1 && !esCadenas && <FranjaRecargas />}
 
         {/* ── Tab TICKET ── */}
         {tabAsesor === 0 && (
@@ -4150,6 +4152,7 @@ const FormularioVentaMultiple = () => {
       {/* Pestañas de encargado: ahora están en el menú lateral (/ventas?tab=...). */}
 
     {franjaAvance}
+    {tabAsesor === 1 && <FranjaRecargas />}
 
     {/* ── Tab TICKET ── */}
     {tabAsesor === 0 && (
