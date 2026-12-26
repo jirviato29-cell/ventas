@@ -71,6 +71,32 @@ type Grupo = "" | "C" | "A";
 const perteneceAGrupo = (username: string | undefined | null, grupo: Grupo): boolean =>
   grupo === "" || (username ?? "").trim().toUpperCase().startsWith(grupo);
 
+interface ChipPagado {
+  id: number;
+  fecha: string;
+  numero_telefono: string;
+  tipo_chip: string;
+  comision: number;
+  incubadora: boolean;
+}
+
+interface NominaChipsPagados {
+  nomina_id: number | string;
+  etiqueta: string;
+  fecha: string | null;
+  periodo: { inicio: string; fin: string } | null;
+  total_pagado: number;
+  total_chips: number;
+  suma_chips: number;
+  cuadra: boolean;
+  chips_congelados: number;
+  chips: ChipPagado[];
+}
+
+const gridHeadPagSx = { ...gridHeadSx, bgcolor: "#dcfce7", borderBottom: "2px solid #86efac", color: "#166534" };
+
+const fechaCorta = (iso?: string | null): string => (iso ? iso.split("-").reverse().join("/") : "—");
+
 const ChipsAdmin = () => {
   const [chips, setChips]                     = useState<VentaChip[]>([]);
   const [usuarios, setUsuarios]               = useState<Usuario[]>([]);
@@ -80,7 +106,9 @@ const ChipsAdmin = () => {
   const token = localStorage.getItem("token");
   const rol   = obtenerRolDesdeToken();
   const [chipsAsesor, setChipsAsesor] = useState<VentaChip[]>([]);
-  const [vistaAsesor, setVistaAsesor] = useState<'pendientes' | 'incubadora'>('pendientes');
+  const [vistaAsesor, setVistaAsesor] = useState<'pendientes' | 'incubadora' | 'pagados'>('pendientes');
+  const [nominasPagadas, setNominasPagadas] = useState<NominaChipsPagados[] | null>(null);
+  const [errorPagados, setErrorPagados] = useState(false);
 
   const fetchChips = async () => {
     try {
@@ -115,6 +143,20 @@ const ChipsAdmin = () => {
       );
     } catch (error) {
       console.error("Error al cargar chips del asesor:", error);
+    }
+  };
+
+  const verPagados = async () => {
+    setVistaAsesor('pagados');
+    setErrorPagados(false);
+    try {
+      const res = await axios.get<NominaChipsPagados[]>(`/api/nomina/mis-chips-pagados`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setNominasPagadas(res.data);
+    } catch (error) {
+      console.error("Error al cargar chips pagados:", error);
+      setErrorPagados(true);
     }
   };
 
@@ -404,6 +446,17 @@ const ChipsAdmin = () => {
             >
               CHIPS EN INCUBADORA EN ESPERA
             </Button>
+            <Button
+              fullWidth
+              size="large"
+              onClick={verPagados}
+              sx={vistaAsesor === 'pagados'
+                ? { bgcolor: '#16a34a', color: 'white', border: '2px solid #16a34a', fontWeight: 700, '&:hover': { bgcolor: '#15803d' } }
+                : { bgcolor: 'transparent', color: '#16a34a', border: '2px solid #16a34a', fontWeight: 700, '&:hover': { bgcolor: 'rgba(22,163,74,0.08)' } }
+              }
+            >
+              CHIPS PAGADOS
+            </Button>
           </Box>
 
           {/* Tabla: Pendientes */}
@@ -518,6 +571,80 @@ const ChipsAdmin = () => {
               </>
             );
           })()}
+
+          {/* Chips pagados, una sección por nómina */}
+          {vistaAsesor === 'pagados' && (
+            <Box sx={{ maxWidth: 1000, mx: "auto" }}>
+              {errorPagados && (
+                <Typography sx={{ color: '#b91c1c', mb: 1 }}>
+                  No se pudieron cargar los chips pagados. Vuelve a tocar el botón para intentar de nuevo.
+                </Typography>
+              )}
+              {!errorPagados && nominasPagadas === null && (
+                <Typography sx={{ color: '#64748b' }}>Cargando…</Typography>
+              )}
+              {!errorPagados && nominasPagadas?.length === 0 && (
+                <Typography sx={{ color: '#64748b' }}>Todavía no tienes chips pagados en nómina</Typography>
+              )}
+              {!errorPagados && nominasPagadas?.map((n) => (
+                <Box key={n.nomina_id} sx={{ mb: 3 }}>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 2, mb: 0.5 }}>
+                    <Typography sx={{ fontWeight: 700, fontSize: 17 }}>
+                      {n.etiqueta} · {fechaCorta(n.fecha)}
+                    </Typography>
+                    <Typography sx={{ fontWeight: 700, fontSize: 17, color: '#16a34a' }}>
+                      Total pagado: ${n.total_pagado.toFixed(2)}
+                    </Typography>
+                  </Box>
+                  <Typography variant="body2" sx={{ color: '#64748b', mb: 1 }}>
+                    {n.total_chips} chips
+                    {n.periodo && ` · Ventas del ${fechaCorta(n.periodo.inicio)} al ${fechaCorta(n.periodo.fin)}`}
+                  </Typography>
+                  {n.chips_congelados > 0 && (
+                    <Typography variant="body2" sx={{ color: '#b45309', mb: 1 }}>
+                      {n.chips_congelados} chips de días sin CHECK-OUT no se pagaron (comisión congelada).
+                    </Typography>
+                  )}
+                  {!n.cuadra && (
+                    <Typography variant="body2" sx={{ color: '#b45309', mb: 1 }}>
+                      {n.chips.length === 0
+                        ? 'Esta nómina no guardó qué chips se pagaron; solo se conoce el total.'
+                        : `Los chips de la lista suman $${n.suma_chips.toFixed(2)}, distinto a lo pagado. Si tienes duda, pregunta a administración.`}
+                    </Typography>
+                  )}
+                  {n.chips.length > 0 && (
+                    <TableContainer component={Paper} sx={{ border: "1px solid #cbd5e1", borderRadius: 2 }}>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={gridHeadPagSx}>Fecha</TableCell>
+                            <TableCell sx={gridHeadPagSx}>Número</TableCell>
+                            <TableCell sx={gridHeadPagSx}>Tipo</TableCell>
+                            <TableCell sx={gridHeadPagSx}>Comisión</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {n.chips.map((c) => (
+                            <TableRow key={c.id}>
+                              <TableCell sx={gridCellSx}>{fechaCorta(c.fecha)}</TableCell>
+                              <TableCell sx={gridNumSx}>{c.numero_telefono}</TableCell>
+                              <TableCell sx={gridCellSx}>
+                                {c.tipo_chip}
+                                {c.incubadora && (
+                                  <Box component="span" sx={{ color: '#7c3aed', fontWeight: 700 }}> (Incubadora)</Box>
+                                )}
+                              </TableCell>
+                              <TableCell sx={gridNumSx}>${c.comision.toFixed(2)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          )}
         </Box>
       )}
     </Box>
