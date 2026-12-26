@@ -39,7 +39,7 @@ const ChipsRechazados = () => {
 
       setRechazados(
         (res.data as VentaChip[])
-          .filter((c) => c.es_incubadora && !(c.validado && c.comision_pagada))
+          .filter((c) => c.es_incubadora && !c.validado)
           .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
       );
     } catch (err) {
