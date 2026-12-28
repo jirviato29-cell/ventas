@@ -31,6 +31,7 @@ interface Datos {
 }
 
 const NOMBRE: Record<Compania, string> = { telcel: 'Telcel', yovoy: 'YOVOY' };
+const DESCONGELAR = 50;
 const aQuien = (r: Recarga) => (r.persona || r.concepto ? `${r.persona ?? r.concepto} (${r.modulo})` : r.modulo);
 const soloNumeros = (t: string) => t.replace(/\D/g, '').slice(0, 10);
 const fmtTel = (t: string) => t.replace(/^(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1-$2-$3-$4');
@@ -158,6 +159,18 @@ const ControlRecargas: React.FC = () => {
         ...(interna ? { interna: true, concepto } : {}),
       }, { headers: authH() }),
       listo,
+    );
+  };
+
+  // Saldo para descongelar el teléfono del módulo: baja del saldo principal y nadie lo debe
+  const descongelar = () => {
+    if (!modulo) return;
+    accion(
+      () => axios.post(`${API}/registrar`, {
+        compania, fecha, monto: DESCONGELAR, telefono: telefono || null, modulo_id: modulo.id,
+        interna: true, concepto: 'SALDO PARA DESCONGELAR',
+      }, { headers: authH() }),
+      `Listo: ${pesos(DESCONGELAR)} para descongelar el teléfono de ${modulo.nombre}. No se suma a su deuda.`,
     );
   };
 
@@ -311,6 +324,19 @@ const ControlRecargas: React.FC = () => {
         >
           {interna ? 'Registrar recarga interna' : 'Sumar a la deuda'}
         </Button>
+        {tipo === 'modulo' && (
+          <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px solid #e2e8f0' }}>
+            <Button
+              variant="outlined" fullWidth onClick={descongelar} sx={{ fontWeight: 700 }}
+              disabled={ocupado || !modulo || !fecha || (!!telefono && telefono.length !== 10)}
+            >
+              Descongelar teléfono{modulo ? ` de ${modulo.nombre}` : ''}: {pesos(DESCONGELAR)}
+            </Button>
+            <Typography sx={{ mt: 0.5, fontSize: 13, color: '#475569', textAlign: 'center' }}>
+              Baja del saldo principal. El módulo no lo debe.
+            </Typography>
+          </Box>
+        )}
       </Paper>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>

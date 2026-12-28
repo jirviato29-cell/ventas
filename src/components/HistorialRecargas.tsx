@@ -69,7 +69,7 @@ const HistorialRecargas: React.FC<{
                   : m.pagada_fecha
                   ? fmtFecha(m.pagada_fecha)
                   : <b style={{ color: '#b45309' }}>Debe</b>)}
-                {m.tipo === 'interna' && 'Interna'}
+                {m.tipo === 'interna' && 'No se cobra'}
                 {onQuitarSaldo && (m.tipo === 'interna' || m.tipo === 'saldo') && (
                   <Button size="small" color="error" sx={{ minWidth: 0, px: 0.75 }} onClick={() => onQuitarSaldo(m)}>
                     Quitar
