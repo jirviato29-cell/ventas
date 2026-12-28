@@ -3,9 +3,7 @@ import {
   Alert, Box, CircularProgress, Paper, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Typography,
 } from "@mui/material";
-import CheckIcon from "@mui/icons-material/Check";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
-import SportsScoreIcon from "@mui/icons-material/SportsScore";
 import axios from "axios";
 import { calcularComision } from "../data/comisionesTabulador";
 import { API_DOCUMENTACION } from "./usePlanesDocumentacion";
@@ -31,6 +29,7 @@ const ETAPAS = [
   "Entrega a CAD y revisión de Telcel",
   "Listo para pagar",
 ];
+const EMOJIS = ["📄", "🔍", "🏢", "💰"];   // uno por etapa, en el orden de ETAPAS
 const VERDE = "#22c55e";
 const NARANJA = "#f97316";
 const GRIS = "#cbd5e1";
@@ -44,12 +43,12 @@ const Pista: React.FC<{ etapa: number }> = ({ etapa }) => {
   const color = meta ? VERDE : NARANJA;
   return (
     <Box role="img" aria-label={`Etapa ${etapa} de ${ETAPAS.length}: ${ETAPAS[etapa - 1]}`} sx={{ width: "100%" }}>
-      <Box sx={{ position: "relative", height: 62 }}>
+      <Box sx={{ position: "relative", height: 78 }}>
         <DirectionsCarIcon
           sx={{ position: "absolute", top: 0, left: `${posicion(etapa)}%`, transform: "translateX(-50%)", fontSize: 34, color }}
         />
-        <Box sx={{ position: "absolute", top: 44, height: 6, borderRadius: 3, bgcolor: GRIS, left: `${posicion(1)}%`, right: `${posicion(1)}%` }} />
-        <Box sx={{ position: "absolute", top: 44, height: 6, borderRadius: 3, bgcolor: color, left: `${posicion(1)}%`, width: `${posicion(etapa) - posicion(1)}%` }} />
+        <Box sx={{ position: "absolute", top: 54, height: 6, borderRadius: 3, bgcolor: GRIS, left: `${posicion(1)}%`, right: `${posicion(1)}%` }} />
+        <Box sx={{ position: "absolute", top: 54, height: 6, borderRadius: 3, bgcolor: color, left: `${posicion(1)}%`, width: `${posicion(etapa) - posicion(1)}%` }} />
         {ETAPAS.map((nombre, i) => {
           const n = i + 1;
           const hecha = n < etapa || meta;
@@ -57,15 +56,15 @@ const Pista: React.FC<{ etapa: number }> = ({ etapa }) => {
             <Box
               key={nombre}
               sx={{
-                position: "absolute", top: 34, left: `${posicion(n)}%`, transform: "translateX(-50%)",
-                width: 26, height: 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 13, fontWeight: 700, border: "2px solid",
+                position: "absolute", top: 37, left: `${posicion(n)}%`, transform: "translateX(-50%)",
+                width: 40, height: 40, boxSizing: "border-box", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 20, lineHeight: 1, border: "3px solid",
                 borderColor: hecha ? VERDE : n === etapa ? NARANJA : GRIS,
-                bgcolor: hecha ? VERDE : n === etapa ? NARANJA : "#fff",
-                color: hecha || n === etapa ? "#fff" : "#64748b",
+                bgcolor: hecha ? "#dcfce7" : n === etapa ? "#ffedd5" : "#fff",
+                "& > span": { filter: hecha || n === etapa ? "none" : "grayscale(1)", opacity: hecha || n === etapa ? 1 : 0.45 },
               }}
             >
-              {n === ETAPAS.length ? <SportsScoreIcon sx={{ fontSize: 17 }} /> : hecha ? <CheckIcon sx={{ fontSize: 17 }} /> : n}
+              <span aria-hidden>{EMOJIS[i]}</span>
             </Box>
           );
         })}
@@ -76,7 +75,7 @@ const Pista: React.FC<{ etapa: number }> = ({ etapa }) => {
             key={nombre}
             sx={{ fontSize: { xs: 11, sm: 13 }, lineHeight: 1.2, textAlign: "center", px: 0.5, fontWeight: i + 1 === etapa ? 700 : 400, color: i + 1 === etapa ? "#1e293b" : "#64748b" }}
           >
-            {nombre}
+            {i + 1}. {nombre}
           </Typography>
         ))}
       </Box>
