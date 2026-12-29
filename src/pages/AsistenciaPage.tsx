@@ -383,8 +383,12 @@ const minutosMX = (iso: string): number | null => {
 // Si llegó 60 min o más antes de su entrada, cubrió turno: se cuenta desde el check-in.
 const MIN_ANTICIPO_CUBRE_TURNO = 60;
 
+// Tolerancia de entrada: hasta 10 min tarde no se descuenta nada; desde 11 se descuentan todos los minutos.
+const MIN_TOLERANCIA_ENTRADA = 10;
+
 // Horas efectivas cuando el día tiene horario (turno):
-//  - llegó tarde                         → desde el check-in (horas completas)
+//  - llegó hasta 10 min tarde            → desde la entrada del horario (tolerancia)
+//  - llegó 11 min o más tarde            → desde el check-in (se descuentan todos los minutos)
 //  - llegó < 60 min antes de la entrada  → desde la entrada del horario (no se pagan esos minutos)
 //  - llegó ≥ 60 min antes de la entrada  → desde el check-in (cubrió turno, se paga completo)
 // Descanso / sin horario → horas completas. La salida no se recorta. Sin check-out (horas = 0) queda igual.
@@ -392,7 +396,12 @@ const horasEfectivas = (horas: number, entradaISO: string | null, hor: HorarioDe
   if (!hor || hor.tipo !== "turno" || !entradaISO || horas <= 0) return horas;
   const llegada = minutosMX(entradaISO);
   const inicio = horaAMinutos(hor.entrada);
-  if (llegada === null || inicio === null || llegada >= inicio) return horas;
+  if (llegada === null || inicio === null) return horas;
+  if (llegada >= inicio) {
+    if (llegada - inicio > MIN_TOLERANCIA_ENTRADA) return horas;
+    // Se suman también los segundos del check-in para que cuente exacto desde su hora de entrada
+    return horas + (llegada - inicio) / 60 + new Date(entradaISO).getSeconds() / 3600;
+  }
   const anticipo = inicio - llegada;
   if (anticipo >= MIN_ANTICIPO_CUBRE_TURNO) return horas;
   return Math.max(0, horas - anticipo / 60);
@@ -2561,7 +2570,7 @@ const DialogoHorasManuales: React.FC<{
 
   const captura: HoraManual = { entrada, salida, minutos_comida: Number(comida || 0), nota: nota.trim() || null };
   const invalido = validarManual(captura);
-  // Mismo cálculo que la tabla (llegada menos de 1 h antes cuenta desde su horario)
+  // Mismo cálculo que la tabla (menos de 1 h antes o hasta 10 min tarde cuenta desde su horario)
   const horas = invalido ? 0 : horasEfectivas(horasDeManual(captura), isoManual(fecha, entrada), horAplicado);
 
   const guardar = async () => {

@@ -71,8 +71,8 @@ export const horasRealesDelDia = (cuentas: MarcasCuenta[]): ResultadoDia => {
     const ini = ms(c.entrada);
     const fin = ms(c.salida);
     if (ini === null || fin === null || fin <= ini || c.horas <= 0) continue;
-    // Recorte de llegada anticipada: lo que horasEfectivas le quitó a esta cuenta
-    const recorte = Math.max(0, c.horas - c.efectivas) * 3600_000;
+    // Lo que horasEfectivas le quitó a esta cuenta (llegada anticipada) o le sumó (negativo: tolerancia de entrada)
+    const recorte = (c.horas - c.efectivas) * 3600_000;
     const c0 = ms(c.salida_comida);
     const c1 = ms(c.regreso_comida);
     const comida: Tramo | null = c0 !== null && c1 !== null && c1 > c0 ? [c0, c1] : null;
