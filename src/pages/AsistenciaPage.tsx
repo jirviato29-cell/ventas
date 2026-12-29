@@ -47,6 +47,7 @@ import { acreditarHastaJornada } from "../utils/justificarJornada";
 import { decidirJustificadoFinDeSemana } from "../utils/justificarFinDeSemana";
 import { horasRealesDelDia } from "../utils/horasPorPersona";
 import { agruparPorEncargado } from "../utils/agruparPorEncargado";
+import { HoraManual, horasDeManual, isoManual, validarManual } from "../utils/horasManuales";
 
 const API = "/api";
 
@@ -215,6 +216,8 @@ interface EmpleadoAcumuladoSemanal {
   rol?: string | null;
   // Días del ciclo con vacaciones o día extra (tomada/autorizada) de su nombre_englobado
   vacaciones?: Record<string, TipoJustificado>;
+  // Horas corregidas a mano (vigentes) por fecha; solo las aplica Acumulado semanal
+  manuales?: Record<string, HoraManual>;
 }
 
 type TipoJustificado = "vacaciones" | "dia_extra";
@@ -262,6 +265,12 @@ interface GrupoAcumulado {
   justificados: Record<string, { tipo: TipoJustificado; horas: number; hor: HorarioDelDia | null }>;
   // Días CON check-in que además tenían vacaciones / día extra (solo aviso, no se acreditan horas)
   avisosVacacion: Record<string, TipoJustificado>;
+  // Solo Acumulado semanal: días con horas corregidas a mano (sustituyen a las checadas de ese día)
+  manuales: Record<string, HoraManual>;
+  // Marcas reales de los días corregidos (null = no checó), para mostrarlas al editar
+  originales: Record<string, { entrada: string | null; salida: string | null } | null>;
+  horarioSemanal: DiaTrabajo[] | undefined; // horario capturado, para el detalle de Jornada
+  rola: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -2280,6 +2289,8 @@ const agruparAcumulado = (
   rolaPorUsuario: Map<number, boolean>,
   // Solo Acumulado semanal: cruzar con vacaciones / días extra (el Semáforo no los usa)
   justificarVacaciones = false,
+  // Solo Acumulado semanal: sustituir las checadas por las horas corregidas a mano (el Semáforo muestra lo real)
+  aplicarManuales = false,
 ): GrupoAcumulado[] => {
   type Acc = {
     ids: number[];
@@ -2294,6 +2305,8 @@ const agruparAcumulado = (
     }>;
     descansos: Set<string>;
     vacaciones: Record<string, TipoJustificado>;
+    manuales: Record<string, HoraManual>;
+    originales: GrupoAcumulado["originales"];
   };
   const map = new Map<string, Acc>();
 
@@ -2310,6 +2323,8 @@ const agruparAcumulado = (
         diasAgg: {},
         descansos: new Set<string>(),
         vacaciones: {},
+        manuales: {},
+        originales: {},
       });
     }
     const g = map.get(key)!;
@@ -2323,6 +2338,7 @@ const agruparAcumulado = (
         if (!g.vacaciones[fd]) g.vacaciones[fd] = tipo;
       }
     }
+    if (aplicarManuales) Object.assign(g.manuales, f.manuales ?? {});
 
     for (const [dk, dia] of Object.entries(f.dias)) {
       if (!g.diasAgg[dk]) {
@@ -2353,6 +2369,26 @@ const agruparAcumulado = (
         d.entrada = dia.entrada;
         d.salida = dia.salida;
       }
+    }
+  }
+
+  // Día corregido a mano: cuenta como un día trabajado con esa entrada y salida, en lugar de sus checadas.
+  // Va antes de resolver descansos y vacaciones para que se comporte igual que un día con check-in.
+  for (const g of Array.from(map.values())) {
+    for (const [dk, m] of Object.entries(g.manuales)) {
+      const d = g.diasAgg[dk];
+      if (!d) continue;
+      const real = horasRealesDelDia(d.crudos.map((c) => ({ ...c, efectivas: c.horas })));
+      g.originales[dk] = d.count > 0 ? { entrada: real.entrada, salida: real.salida } : null;
+      const entrada = isoManual(dk, m.entrada);
+      const salida = isoManual(dk, m.salida);
+      const horas = horasDeManual(m);
+      g.diasAgg[dk] = {
+        ...d, horas, count: 1, entrada, salida,
+        minutos_comida: m.minutos_comida, minutos_comida_cuenta: m.minutos_comida,
+        salida_comida: null, regreso_comida: null, zona_salida_comida: null, zona_regreso_comida: null,
+        crudos: [{ horas, entrada, salida, salida_comida: null, regreso_comida: null }],
+      };
     }
   }
 
@@ -2480,6 +2516,7 @@ const agruparAcumulado = (
       return {
         key, ids: g.ids, nombre_completo: g.nombre_completo, dias, total_horas, jornada, horas_extra, sueldo_base,
         descansos: Array.from(g.descansos), modulos, horarios, justificados, avisosVacacion,
+        manuales: g.manuales, originales: g.originales, horarioSemanal: horario, rola: esRola,
       };
     });
 };
@@ -2488,6 +2525,172 @@ const agruparAcumulado = (
 // TAB ACUMULADO SEMANAL (admin)
 // ═════════════════════════════════════════════════════════════════════════════
 
+// Error legible del backend (detail) o un texto general
+const mensajeError = (e: unknown, general: string): string => {
+  const detail = axios.isAxiosError(e) ? (e.response?.data as { detail?: unknown } | undefined)?.detail : null;
+  return typeof detail === "string" && detail.length < 200 ? detail : general;
+};
+
+const NOMBRES_DIA: Record<string, string> = {
+  lunes: "Lunes", martes: "Martes", miercoles: "Miércoles", jueves: "Jueves",
+  viernes: "Viernes", sabado: "Sábado", domingo: "Domingo",
+};
+
+// Poner o corregir la entrada y salida de un día. Las checadas originales no se modifican.
+const DialogoHorasManuales: React.FC<{
+  grupo: GrupoAcumulado;
+  fecha: string;
+  onCerrar: () => void;
+  onGuardado: (manual: HoraManual | null) => void;
+}> = ({ grupo, fecha, onCerrar, onGuardado }) => {
+  const manual = grupo.manuales[fecha];
+  const dia = grupo.dias[fecha];
+  const original = manual ? grupo.originales[fecha] : dia;
+  // Si ese día es su descanso (rola), se propone su turno capturado de ese día
+  const horAplicado = grupo.horarios[fecha] ?? null;
+  const hor = horAplicado?.tipo === "turno" ? horAplicado : horarioDelDia(grupo.horarioSemanal, fecha);
+  const turno = hor?.tipo === "turno" ? hor : null;
+  const inicial = (iso: string | null | undefined, delTurno: string | undefined) =>
+    iso ? formatHora24(iso) : delTurno ?? "";
+  const [entrada, setEntrada] = useState(() => manual?.entrada ?? inicial(dia?.entrada, turno?.entrada));
+  const [salida, setSalida] = useState(() => manual?.salida ?? inicial(dia?.salida, turno?.salida));
+  const [comida, setComida] = useState(() => String(manual?.minutos_comida ?? dia?.minutos_comida ?? 0));
+  const [nota, setNota] = useState(manual?.nota ?? "");
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const captura: HoraManual = { entrada, salida, minutos_comida: Number(comida || 0), nota: nota.trim() || null };
+  const invalido = validarManual(captura);
+  // Mismo cálculo que la tabla (llegada menos de 1 h antes cuenta desde su horario)
+  const horas = invalido ? 0 : horasEfectivas(horasDeManual(captura), isoManual(fecha, entrada), horAplicado);
+
+  const guardar = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      const { data } = await axios.put<HoraManual>(
+        `${API}/asistencia/horas-manuales`,
+        { usuario_id: grupo.ids[0], fecha, ...captura },
+        { headers: authH() }
+      );
+      onGuardado(data);
+    } catch (e) {
+      setError(mensajeError(e, "No se pudieron guardar las horas"));
+      setOcupado(false);
+    }
+  };
+
+  const quitar = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      await axios.delete(`${API}/asistencia/horas-manuales`, {
+        headers: authH(),
+        params: { usuario_id: grupo.ids[0], fecha },
+      });
+      onGuardado(null);
+    } catch (e) {
+      setError(mensajeError(e, "No se pudo quitar la corrección"));
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={ocupado ? undefined : onCerrar} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ pb: 0.5 }}>
+        {grupo.key}
+        <Typography variant="body2" color="text.secondary">
+          {NOMBRES_DIA[diaSemanaDeFecha(fecha)]} {formatFecha(fecha)}
+        </Typography>
+      </DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" mb={2}>
+          Checadas: {original ? `${formatHora24(original.entrada)} ▶ ${formatHora24(original.salida)}` : "no checó"}
+          <br />
+          Horario: {turno ? `${turno.entrada}–${turno.salida}` : hor ? "descanso" : "sin horario"}
+        </Typography>
+        <Box display="flex" gap={1.5}>
+          <TextField label="Entrada" type="time" size="small" fullWidth value={entrada}
+            onChange={(e) => setEntrada(e.target.value)} InputLabelProps={{ shrink: true }} />
+          <TextField label="Salida" type="time" size="small" fullWidth value={salida}
+            onChange={(e) => setSalida(e.target.value)} InputLabelProps={{ shrink: true }} />
+        </Box>
+        <TextField label="Comida (minutos que se descuentan)" type="number" size="small" fullWidth sx={{ mt: 2 }}
+          value={comida} onChange={(e) => setComida(e.target.value)} inputProps={{ min: 0, step: 1 }} />
+        <TextField label="Motivo (opcional)" size="small" fullWidth sx={{ mt: 2 }} value={nota}
+          onChange={(e) => setNota(e.target.value)} placeholder="Ej. Se le olvidó hacer check-out" />
+        <Box mt={2} fontWeight={700} color={invalido ? "#c62828" : "#2e7d32"}>
+          {invalido ?? `Horas del día: ${horas.toFixed(2)}h`}
+        </Box>
+        {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        {manual && (
+          <Button color="error" onClick={quitar} disabled={ocupado} sx={{ mr: "auto" }}>Quitar corrección</Button>
+        )}
+        <Button onClick={onCerrar} disabled={ocupado}>Cancelar</Button>
+        <Button variant="contained" onClick={guardar} disabled={!!invalido || ocupado}
+          sx={{ bgcolor: "#FF6600", "&:hover": { bgcolor: "#ea5c00" } }}>
+          Guardar
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+// Detalle de Jornada: horario capturado de lunes a domingo (solo lectura)
+const DialogoJornada: React.FC<{ grupo: GrupoAcumulado; onCerrar: () => void }> = ({ grupo, onCerrar }) => {
+  const fechas = Object.keys(grupo.horarios).sort();
+  return (
+    <Dialog open onClose={onCerrar} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ pb: 0.5 }}>
+        Jornada de {grupo.key}
+        <Typography variant="body2" color="text.secondary">
+          {grupo.nombre_completo}{grupo.modulos ? ` · ${grupo.modulos}` : ""}
+        </Typography>
+      </DialogTitle>
+      <DialogContent>
+        {!grupo.horarioSemanal ? (
+          <Alert severity="info">No tiene horario capturado</Alert>
+        ) : (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ fontWeight: 700 }}>Día</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Horario</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>Horas</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {fechas.map((fecha) => {
+                const h = horarioDelDia(grupo.horarioSemanal, fecha);
+                return (
+                  <TableRow key={fecha}>
+                    <TableCell>{NOMBRES_DIA[diaSemanaDeFecha(fecha)]}</TableCell>
+                    <TableCell>{!h ? "Sin horario" : h.tipo === "descanso" ? "Descanso" : `${h.entrada}–${h.salida}`}</TableCell>
+                    <TableCell align="right">{h?.tipo === "turno" ? `${h.programadas.toFixed(2)}h` : "—"}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {grupo.rola && (
+          <Typography variant="body2" color="text.secondary" mt={1.5}>
+            Su descanso rola entre sábado y domingo.
+          </Typography>
+        )}
+        <Typography mt={1.5} fontWeight={700}>
+          Jornada semanal: {grupo.jornada != null ? `${grupo.jornada}h` : "sin capturar"}
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onCerrar}>Cerrar</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 const TabAcumulado: React.FC = () => {
   const [ciclos, setCiclos] = useState<CicloSemana[]>([]);
   const [cicloSel, setCicloSel] = useState<string>("");
@@ -2495,6 +2698,8 @@ const TabAcumulado: React.FC = () => {
   const [cargando, setCargando] = useState(false);
   const [descuentosEdit, setDescuentosEdit] = useState<Record<string, string>>({});
   const [horasExtraEdit, setHorasExtraEdit] = useState<Record<string, number>>({});
+  const [editarDia, setEditarDia] = useState<{ grupo: GrupoAcumulado; fecha: string } | null>(null);
+  const [verJornada, setVerJornada] = useState<GrupoAcumulado | null>(null);
   const [guardarOpen, setGuardarOpen] = useState(false);
   const [etiqueta, setEtiqueta] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -2531,7 +2736,7 @@ const TabAcumulado: React.FC = () => {
 
   // ── Agrupar por nombre_englobado ?? username, filtrar ^[AC]\d+ ───────────────
   const grupos = useMemo(
-    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario, true),
+    () => agruparAcumulado(filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario, true, true),
     [filas, horariosPorUsuario, moduloPorUsuario, rolaPorUsuario]
   );
 
@@ -2541,16 +2746,40 @@ const TabAcumulado: React.FC = () => {
     return agruparPorEncargado(grupos, (id) => encargados.has(id), (id) => moduloPorUsuario.get(id));
   }, [filas, grupos, moduloPorUsuario]);
 
+  // Al cambiar de ciclo se reinician H. Extra y Redondeo. Si solo se corrigió el día de una persona,
+  // se recalcula la suya y se respeta lo que ya se había escrito a mano en las demás.
+  const heAnteriorRef = useRef<{ ciclo: string; he: Map<string, number | null> }>({ ciclo: "", he: new Map() });
   useEffect(() => {
-    const init: Record<string, string> = {};
-    grupos.forEach((g) => {
-      if (g.horas_extra !== null && g.horas_extra < 0) {
-        init[g.key] = String(redondearHorasNegativas(g.horas_extra));
-      }
+    const ciclo = Object.keys(filas[0]?.dias ?? {}).sort()[0] ?? "";
+    const anterior = heAnteriorRef.current;
+    const igual = (g: GrupoAcumulado) =>
+      anterior.ciclo === ciclo && anterior.he.has(g.key) && anterior.he.get(g.key) === g.horas_extra;
+    const iguales = new Set(grupos.filter(igual).map((g) => g.key));
+    heAnteriorRef.current = { ciclo, he: new Map(grupos.map((g) => [g.key, g.horas_extra])) };
+    setDescuentosEdit((prev) => {
+      const init: Record<string, string> = {};
+      grupos.forEach((g) => {
+        if (iguales.has(g.key) && g.key in prev) init[g.key] = prev[g.key];
+        else if (g.horas_extra !== null && g.horas_extra < 0) init[g.key] = String(redondearHorasNegativas(g.horas_extra));
+      });
+      return init;
     });
-    setDescuentosEdit(init);
-    setHorasExtraEdit({});
-  }, [grupos]);
+    setHorasExtraEdit((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([key]) => iguales.has(key)))
+    );
+  }, [filas, grupos]);
+
+  // Corrección guardada (o quitada = null): se cambia solo ese día y la tabla recalcula al momento
+  const aplicarManual = useCallback((ids: number[], fecha: string, manual: HoraManual | null) => {
+    setFilas((prev) => prev.map((f) => {
+      if (!ids.includes(f.usuario_id)) return f;
+      const manuales = { ...(f.manuales ?? {}) };
+      if (manual) manuales[fecha] = manual;
+      else delete manuales[fecha];
+      return { ...f, manuales };
+    }));
+    setCicloSnack({ msg: manual ? "Horas guardadas" : "Se quitó la corrección", sev: "success" });
+  }, []);
 
   const getHE = (key: string, original: number | null): number | null =>
     key in horasExtraEdit ? horasExtraEdit[key] : original;
@@ -2732,11 +2961,20 @@ const TabAcumulado: React.FC = () => {
                       const justificado = dia ? undefined : grupo.justificados[diaKey];
                       const estiloJust = justificado ? ESTILO_JUSTIFICADO[justificado.tipo] : undefined;
                       const aviso = dia ? grupo.avisosVacacion[diaKey] : undefined;
+                      const manual = grupo.manuales[diaKey];
+                      const editable = diaKey <= hoyISOmx();
                       return (
                         <TableCell
                           key={diaKey}
                           align="center"
-                          sx={{ ...cellBase, minWidth: 120, ...(estiloJust ? { bgcolor: estiloJust.fondo } : {}) }}
+                          onClick={editable ? () => setEditarDia({ grupo, fecha: diaKey }) : undefined}
+                          title={editable ? "Clic para poner o corregir las horas" : undefined}
+                          sx={{
+                            ...cellBase, minWidth: 120,
+                            ...(estiloJust ? { bgcolor: estiloJust.fondo } : {}),
+                            ...(manual ? { bgcolor: "#fefce8" } : {}),
+                            ...(editable ? { cursor: "pointer", "&:hover": { boxShadow: "inset 0 0 0 2px #FF6600" } } : {}),
+                          }}
                         >
                           {dia ? (
                             <Box lineHeight={1.3}>
@@ -2750,6 +2988,11 @@ const TabAcumulado: React.FC = () => {
                               {dia.minutos_comida > 0 && (
                                 <Box sx={{ fontSize: 12, color: "#b45309", whiteSpace: "nowrap" }}>
                                   Comida {dia.minutos_comida} min
+                                </Box>
+                              )}
+                              {manual && (
+                                <Box title={manual.nota ?? undefined} sx={{ fontSize: 11, fontWeight: 700, color: "#a16207", whiteSpace: "nowrap" }}>
+                                  ✎ Corregido a mano
                                 </Box>
                               )}
                               {aviso && (
@@ -2798,10 +3041,14 @@ const TabAcumulado: React.FC = () => {
                     </TableCell>
 
                     <TableCell align="center" sx={{ ...cellBase, width: 90 }}>
-                      {grupo.jornada != null
-                        ? <Box sx={{ fontSize: 14 }}>{grupo.jornada}h</Box>
-                        : <Box sx={{ fontSize: 14, color: "#94a3b8" }}>—</Box>
-                      }
+                      <Button
+                        size="small"
+                        onClick={() => setVerJornada(grupo)}
+                        title="Ver su jornada y horarios"
+                        sx={{ minWidth: 0, p: "2px 6px", fontSize: 14, textTransform: "none", textDecoration: "underline", color: grupo.jornada != null ? "#1565c0" : "#94a3b8" }}
+                      >
+                        {grupo.jornada != null ? `${grupo.jornada}h` : "Ver"}
+                      </Button>
                     </TableCell>
 
                     <TableCell align="center" sx={{ ...cellBase, width: 120, p: "2px 4px" }}>
@@ -2898,6 +3145,19 @@ const TabAcumulado: React.FC = () => {
           </Table>
         </TableContainer>
       )}
+
+      {editarDia && (
+        <DialogoHorasManuales
+          grupo={editarDia.grupo}
+          fecha={editarDia.fecha}
+          onCerrar={() => setEditarDia(null)}
+          onGuardado={(manual) => {
+            aplicarManual(editarDia.grupo.ids, editarDia.fecha, manual);
+            setEditarDia(null);
+          }}
+        />
+      )}
+      {verJornada && <DialogoJornada grupo={verJornada} onCerrar={() => setVerJornada(null)} />}
 
       {/* ── Dialog: guardar ciclo ── */}
       <Dialog open={guardarOpen} onClose={() => setGuardarOpen(false)} maxWidth="xs" fullWidth>
