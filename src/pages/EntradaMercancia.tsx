@@ -109,13 +109,29 @@ const TablaTicket = ({ rows }: { rows: TicketRow[] }) => (
 
 interface TicketChip { paquete: string; clave: string; }
 
+// Chips de promoción (PR-1, PR-2...): se entregan sueltos, no en paquetes de 10.
+const numeroPR = (clave: string) => {
+  const m = /^PR-(\d+)$/i.exec((clave || "").trim());
+  return m ? parseInt(m[1], 10) : null;
+};
+
 // Agrupa los chips por paquete respetando el orden en que llegan (por posición).
+// Los PR se agrupan por rangos seguidos: PR-1, PR-2, PR-3 y PR-7 -> "PR-1 AL PR-3" y "PR-7".
 const paquetesTicket = (chips: TicketChip[]) => {
   const grupos: { paquete: string; claves: string[] }[] = [];
+  const prs: number[] = [];
   chips.forEach((c) => {
+    const n = numeroPR(c.clave);
+    if (n !== null) { prs.push(n); return; }
     const g = grupos.find((x) => x.paquete === c.paquete);
     if (g) g.claves.push(c.clave);
     else grupos.push({ paquete: c.paquete, claves: [c.clave] });
+  });
+  Array.from(new Set(prs)).sort((a, b) => a - b).forEach((n) => {
+    const ultimo = grupos[grupos.length - 1];
+    const prev = ultimo ? numeroPR(ultimo.claves[ultimo.claves.length - 1]) : null;
+    if (ultimo && ultimo.paquete.startsWith("PR") && prev === n - 1) ultimo.claves.push(`PR-${n}`);
+    else grupos.push({ paquete: `PR-${n}`, claves: [`PR-${n}`] });
   });
   return grupos;
 };
@@ -126,7 +142,9 @@ const ChipsTicket = ({ chips }: { chips: TicketChip[] }) => {
     <div style={{ fontSize: "13pt", fontWeight: 700, fontFamily: "Arial, Helvetica, sans-serif", marginTop: 4, marginBottom: 8 }}>
       {grupos.map((g) => (
         <div key={g.paquete}>
-          CHIPS {g.claves[0]} AL {g.claves[g.claves.length - 1]} : {g.claves.length} {g.claves.length === 1 ? "CHIP" : "CHIPS"}
+          {g.claves.length === 1
+            ? <>CHIP {g.claves[0]} : 1 CHIP</>
+            : <>CHIPS {g.claves[0]} AL {g.claves[g.claves.length - 1]} : {g.claves.length} CHIPS</>}
         </div>
       ))}
       {grupos.length > 1 && <div style={{ marginTop: 4 }}>TOTAL CHIPS: {chips.length}</div>}
@@ -469,8 +487,8 @@ const EntradaMercancia = () => {
     const paquete = paqueteInput.trim().toUpperCase();
     if (!paquete) return;
     // Un paquete solo puede ir una vez en la entrada
-    if (chipsLista.some((c) => c.paquete === paquete)) {
-      alert(`El paquete ${paquete} ya está en la lista`);
+    if (chipsLista.some((c) => c.paquete === paquete || c.clave === paquete)) {
+      alert(`${paquete} ya está en la lista`);
       setPaqueteInput("");
       return;
     }
@@ -480,8 +498,16 @@ const EntradaMercancia = () => {
         `/api/inventario/inventario/chips/paquete/${encodeURIComponent(paquete)}`,
         config
       );
+      // grupo: paquete completo (A1) o clave suelta (PR-5); es lo que se manda al guardar
+      const yaEnLista = new Set(chipsLista.map((c) => c.clave));
+      const repetidos = (res.data.chips || []).filter((c: any) => yaEnLista.has(c.clave)).map((c: any) => c.clave);
+      if (repetidos.length > 0) {
+        alert(`Ya están en la lista: ${repetidos.join(", ")}`);
+        setPaqueteInput("");
+        return;
+      }
       const nuevos: ChipEntrada[] = (res.data.chips || []).map((c: any) => ({
-        paquete: res.data.paquete,
+        paquete: c.grupo ?? res.data.paquete,
         clave: c.clave,
         numero: c.numero ?? "",
         iccid: c.iccid ?? "",
@@ -779,7 +805,7 @@ const EntradaMercancia = () => {
     !!p.imei || (p.tipo_producto || '').toLowerCase() === 'telefono';
   const itemsAccesorios = entradaLista.filter((p) => !esTelefonoItem(p));
   const itemsTelefonos = entradaLista.filter((p) => esTelefonoItem(p));
-  const totalPaquetesChips = new Set(chipsLista.map((c) => c.paquete)).size;
+  const totalPaquetesChips = new Set(chipsLista.filter((c) => numeroPR(c.clave) === null).map((c) => c.paquete)).size;
 
   const colorExistenciaTel = (n: number) => {
     if (n >= 3) return { bgcolor: '#fee2e2', color: '#b91c1c', fontWeight: 700 };
@@ -1313,7 +1339,7 @@ const EntradaMercancia = () => {
           {entradaActiva && (
             <Box mb={3} className="no-print" sx={{ display: "flex", gap: 2, alignItems: "center" }}>
               <TextField
-                label="Paquete de chips (ej. A1)"
+                label="Paquete o clave de chips (ej. A1, PR-5, PR-1 AL 3)"
                 value={paqueteInput}
                 inputRef={inputPaqueteRef}
                 onChange={(e) => setPaqueteInput(e.target.value)}
